@@ -211,6 +211,8 @@ th.r, td.r { text-align: right; }
 .side { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; }
 .clientcard { flex: 0 1 auto; min-height: 150px; display: flex; flex-direction: column; }
 .clist { list-style: none; padding: 0 12px 12px; overflow: auto; min-height: 0; }
+/* the list must shrink with its card (a generic rule leaves it at flex 0 0 auto, so on tall screens it ran out of the card) */
+.clientcard .clist { flex: 0 1 auto; }
 .clist.more { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
 .clist li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 8px 12px; border-radius: var(--r-ctl); cursor: pointer; }
 .clist li:hover { background: var(--hover); }
