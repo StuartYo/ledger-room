@@ -307,7 +307,8 @@ async function init() {
   $("#miniToggle").onclick = toggleMini;
   $("#demoBtn").onclick = startDemo;
   applyMini();
-  window.addEventListener("resize", () => { if (S.screen === "review") { layoutPaper(); redrawBoxes(); } });
+  window.addEventListener("resize", () => { if (S.screen === "review") { layoutPaper(); redrawBoxes(); } else fadeClients(); });
+  $("#clients").addEventListener("scroll", fadeClients, { passive: true });
   document.addEventListener("keydown", onKey);
   window.addEventListener("beforeunload", (e) => { if (S.outbox.length) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("online", flush);
@@ -809,6 +810,13 @@ function renderClients() {
   $("#clients").innerHTML = item("ALL", t("allClients"), undecided().length, S.inbox.docs.length, pendingMust().length) +
     S.inbox.clients.map((c) => item(c.id, shortName(c.name), left[c.id], docsBy[c.id] || 0, must[c.id])).join("");
   $$("#clients li").forEach((li) => (li.onclick = () => { S.client = li.dataset.id; S.focus = 0; renderAll(); }));
+  setTimeout(fadeClients); // after the rest of the side column has rendered and set this card's height
+}
+// the client list scrolls inside its card; fade the bottom edge while more rows sit below,
+// so a row cut by the card edge reads as "scroll for more" rather than as a clipped row
+function fadeClients() {
+  const ul = $("#clients");
+  if (ul) ul.classList.toggle("more", ul.scrollHeight - ul.scrollTop - ul.clientHeight > 2);
 }
 
 // "Before you export": the four steps of the old guide as a checklist
