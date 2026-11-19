@@ -27,6 +27,7 @@
     <header class="top">
       <label class="crumb" data-i18n-title="inbox"><select id="inbox" data-i18n-aria="inbox"></select><span class="chev" data-ic="chevronDown"></span></label>
       <span class="tag" id="synthTag" data-i18n="sample" data-i18n-title="synth" hidden></span>
+      <button class="tag demo" id="demoBtn" data-i18n-title="demoTip" hidden></button>
       <div class="sp"></div>
       <button class="status" id="statusBtn" aria-haspopup="true"><span class="dot"></span><span id="statusText"></span></button>
       <label class="search"><span data-ic="search"></span><input id="search" type="search" autocomplete="off" data-i18n-ph="search" data-i18n-aria="search"><kbd>/</kbd></label>
@@ -35,10 +36,12 @@
     </header>
 
     <div class="offline" id="offline" role="status" hidden><span data-ic="wifiOff"></span><span data-i18n="offline"></span></div>
+    <div class="demobar" id="demoBar" role="status" hidden></div>
 
     <div class="canvas">
       <!-- overview: title, period strip, the queue, clients and the export checklist -->
       <section class="screen" id="v-queue">
+        <p class="lede" id="ovLede"></p>
         <div class="titlerow">
           <div class="grow"><h1 id="ovTitle"></h1><p id="ovSub"></p></div>
           <div class="btns" id="ovBtns"></div>
@@ -106,6 +109,20 @@
             </div>
             <div class="decidebox" id="viewDecide"></div>
           </div>
+        </div>
+      </section>
+
+      <!-- the end of the flow: what the export holds, the files, the first lines, what to do next -->
+      <section class="screen" id="v-result">
+        <div class="titlerow">
+          <div class="grow"><h1 id="resTitle"></h1><p id="resSub"></p></div>
+          <div class="btns" id="resBtns"></div>
+        </div>
+        <div class="rescols">
+          <div class="card resfiles"><h2 data-i18n="resFiles"></h2><ul class="files" id="resFiles"></ul>
+            <h2 data-i18n="resCounts"></h2><table class="counts" id="resCounts"></table></div>
+          <div class="card respreview"><h2><span data-i18n="resPreview"></span> <small id="resPrevSub"></small></h2>
+            <div class="tablewrap"><table class="pv" id="resPreview"></table></div></div>
         </div>
       </section>
 

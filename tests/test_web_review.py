@@ -193,3 +193,55 @@ def test_one_bad_image_goes_to_a_person_and_the_batch_goes_on(tmp_path, monkeypa
     rows = export.rows({"clients": [CLIENT], "exceptions": [], "docs": [
         {"doc_id": "C01/2026-09/bad.jpg", "client_id": "C01", "fields": {}, "read_failed": {"reason": "read_error"}}]})
     assert rows[0]["status"] == "HOLD"
+
+
+def test_demo_export_writes_nothing_and_is_for_sample_inboxes_only(web, monkeypatch):
+    """Demo mode (web UI): the export of decisions made in the browser, with no review log entry, no operation log
+    entry and no file; refused for an inbox that is not synthetic."""
+    port, out, run = web
+    b = "C01/2026-09/b.jpg"
+    rdir = out / "runs" / run
+    before = sorted(p.name for p in rdir.iterdir())
+    op_before = (out / "oplog.jsonl").read_bytes() if (out / "oplog.jsonl").exists() else b""
+    code, r = post(port, "/api/demo-export", {"run": run, "decisions": {b: "exclude"}})[:2]
+    r = json.loads(r)
+    assert code == 200 and r["demo"] is True and r["logged"] is False and r["reviewed"] == 1
+    assert r["counts"] == {"READY": 1, "NOT_IN_FILE": 1}
+    assert r["media"]["name"].endswith("_DEMO.csv") and r["summary"]["name"].endswith("_DEMO.csv")
+    lines = r["media"]["csv"].lstrip("﻿").split("\r\n")
+    head = lines[0].split(",")
+    row_b = next(x for x in lines if "b.jpg" in x).split(",")
+    assert row_b[head.index("review_decision")] == "exclude" and row_b[head.index("reviewed_by")] == "demo"
+    assert sorted(p.name for p in rdir.iterdir()) == before                     # no review.jsonl, no csv
+    assert ((out / "oplog.jsonl").read_bytes() if (out / "oplog.jsonl").exists() else b"") == op_before
+    assert _get(port, f"/api/review?run={run}")[1]["decisions"] == {}
+    # bad input
+    assert post(port, "/api/demo-export", {"run": run, "decisions": {b: "approve"}})[0] == 400
+    assert post(port, "/api/demo-export", {"run": run, "decisions": {"C01/2026-09/zzz.jpg": "exclude"}})[0] == 400
+    assert post(port, "/api/demo-export", {"run": "../x", "decisions": {}})[0] == 400
+    # an inbox that is not synthetic: refused
+    cj = server.DATA / "heldout" / "clients.json"
+    cj.write_text(json.dumps({"clients": [CLIENT]}), encoding="utf-8")
+    code, body = post(port, "/api/demo-export", {"run": run, "decisions": {b: "exclude"}})[:2]
+    assert code == 403 and json.loads(body)["code"] == "not_synthetic"
+
+
+def test_first_language_follows_the_browser_until_one_is_chosen():
+    """app.js: a saved choice wins; otherwise zh* browsers get Chinese and every other browser English."""
+    import pathlib
+    app = (pathlib.Path(server.__file__).parent / "static" / "app.js").read_text(encoding="utf-8")
+    assert 'const browserLang = () => (/^zh/i.test(navigator.language || "") ? "zh" : "en");' in app
+    assert 'lang: ["zh", "en"].includes(store.get("lang", null)) ? store.get("lang", null) : browserLang(),' in app
+    assert 'store.get("lang", "zh")' not in app
+
+
+def test_bundled_fonts_are_served_with_their_licences():
+    """The UI fonts ship in the repository (the box works offline) with their SIL OFL licence files."""
+    import pathlib
+    static = pathlib.Path(server.__file__).parent / "static"
+    css = (static / "style.css").read_text(encoding="utf-8")
+    for f in ("WorkSans-Regular.ttf", "WorkSans-Bold.ttf", "IBMPlexMono-Regular.ttf", "IBMPlexMono-Bold.ttf"):
+        assert (static / "fonts" / f).is_file() and f'url("fonts/{f}")' in css
+    for lic in ("OFL-WorkSans.txt", "OFL-IBMPlexMono.txt"):
+        assert "SIL Open Font License" in (static / "fonts" / lic).read_text(encoding="utf-8")
+    assert "http" not in css.split("@font-face", 1)[1].split(":root", 1)[0]

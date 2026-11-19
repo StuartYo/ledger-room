@@ -8,8 +8,10 @@ const store = {
   set(k, v) { try { localStorage.setItem("lr." + k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
 };
 
+// the language: the one chosen here before, else the browser's (Chinese for zh-*, English for everything else)
+const browserLang = () => (/^zh/i.test(navigator.language || "") ? "zh" : "en");
 const S = {
-  lang: store.get("lang", "zh"), set: null, boxes: [], inbox: null, run: null, runId: null, runs: [],
+  lang: ["zh", "en"].includes(store.get("lang", null)) ? store.get("lang", null) : browserLang(), set: null, boxes: [], inbox: null, run: null, runId: null, runs: [],
   review: { decisions: {}, exports: [], status: {}, blocking: [] },
   client: "ALL", me: null, unmasked: null,
   job: null, jobEnd: null, interrupted: [], focus: 0, view: null,
@@ -20,6 +22,8 @@ const S = {
   // review screen: the left list folded to a strip (remembered; folded by default on narrow screens), tight field boxes
   miniHide: store.get("miniHide", window.innerWidth < 1600), tb: {}, editing: null,
   agentOpen: false,       // the review panel's "how it was checked" section: one line until clicked
+  // demo mode (synthetic sample inboxes only): decisions stay in this tab, nothing goes to the review log
+  demo: false, demoRun: null, result: null,
 };
 S.screen = S.page;
 const DECISIONS = ["confirm", "nondeductible", "exclude", "defer"];
@@ -48,7 +52,9 @@ const ICONS = {
   settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>', chevronRight: '<path d="m9 18 6-6-6-6"/>', chevronLeft: '<path d="m15 18-6-6 6-6"/>',
-  arrowLeft: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  arrowLeft: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>', arrowRight: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  fileText: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  flask: '<path d="M10 2v7.31"/><path d="M14 9.3V1.99"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/><path d="M5.52 16h12.96"/>',
   zoomIn: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/>',
   zoomOut: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M8 11h6"/>',
   maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
@@ -299,6 +305,7 @@ async function init() {
   $("#zIn").onclick = () => zoom(1.25); $("#zOut").onclick = () => zoom(0.8); $("#zFit").onclick = () => zoom(0);
   $("#boxToggle").onclick = toggleFields; $("#fieldToggle").onclick = toggleFields;
   $("#miniToggle").onclick = toggleMini;
+  $("#demoBtn").onclick = startDemo;
   applyMini();
   window.addEventListener("resize", () => { if (S.screen === "review") { layoutPaper(); redrawBoxes(); } });
   document.addEventListener("keydown", onKey);
@@ -333,6 +340,8 @@ function renderStatus() {
 }
 
 async function loadInbox(set) {
+  S.demo = false; S.demoRun = null; S.result = null;
+  if (S.screen === "result") S.screen = S.page;
   S.set = set; S.client = "ALL"; S.run = null; S.runId = null; S.jobEnd = null; S.focus = 0; S.collapsed.clear(); S.last = null;
   S.review = { decisions: {}, exports: [], status: {}, blocking: [] };
   if (S.screen === "review") { S.screen = S.page; S.view = null; }
@@ -355,8 +364,15 @@ async function loadRun(runId) {
 }
 async function loadReview() {
   if (!S.runId) return;
+  const keep = S.demo && S.demoRun === S.runId ? { decisions: S.review.decisions, exports: S.review.exports } : null;
   try { S.review = await j(`api/review?run=${encodeURIComponent(S.runId)}${um()}`); }
   catch (e) { S.review = { decisions: {}, exports: [], status: {}, blocking: [] }; }
+  if (S.demo) {
+    // demo mode: the decisions made in this tab stay; another check starts from its real decisions, in this tab only
+    if (keep) Object.assign(S.review, keep);
+    else { S.demoRun = S.runId; S.review.exports = []; S.result = null; }
+    return;
+  }
   // decisions made while offline and not sent yet win over what the server has
   S.outbox.filter((o) => o.run === S.runId).forEach(applyLocal);
 }
@@ -464,6 +480,13 @@ function decide(docIds, decision, msg) {
   if (!S.runId || !docIds.length) return;
   const prev = docIds.map((id) => ({ id, d: S.review.decisions[id]?.decision || null }));
   const at = Date.now();
+  if (S.demo) {
+    docIds.forEach((id) => applyDemo(id, decision, at));
+    S.last = { run: S.runId, prev, demo: true };
+    if (msg) toast(msg, undoLast);
+    renderAll();
+    return;
+  }
   docIds.forEach((id) => { const o = { run: S.runId, doc_id: id, decision, at }; S.outbox.push(o); applyLocal(o); });
   store.set("outbox", S.outbox);
   S.last = { run: S.runId, prev };
@@ -486,6 +509,12 @@ function undoLast() {
     return;
   }
   const at = Date.now();
+  if (L.demo) {
+    L.prev.forEach(({ id, d }) => applyDemo(id, d || "undo", at));
+    toast(t("toastUndone", { n: L.prev.length }));
+    renderAll();
+    return;
+  }
   L.prev.forEach(({ id, d }) => { const o = { run: S.runId, doc_id: id, decision: d || "undo", at }; S.outbox.push(o); applyLocal(o); });
   store.set("outbox", S.outbox);
   toast(t("toastUndone", { n: L.prev.length }));
@@ -528,8 +557,10 @@ function go(page) {
   renderAll();
 }
 function renderAll() {
-  ["queue", "review", "documents", "log"].forEach((p) => ($("#v-" + p).classList.toggle("on", S.screen === p)));
-  $$("[data-nav]").forEach((b) => b.classList.toggle("on", b.dataset.nav === (S.screen === "review" ? (S.view?.mode ? "queue" : S.page) : S.screen)));
+  ["queue", "review", "documents", "log", "result"].forEach((p) => ($("#v-" + p).classList.toggle("on", S.screen === p)));
+  $$("[data-nav]").forEach((b) => b.classList.toggle("on", b.dataset.nav === (S.screen === "review" ? (S.view?.mode ? "queue" : S.page) : S.screen === "result" ? "queue" : S.screen)));
+  $("#ovLede").innerHTML = t("lede");
+  renderDemo();
   renderKeybar();
   if (!S.inbox) return;
   renderInboxSelect(S.set);
@@ -538,6 +569,7 @@ function renderAll() {
   if (S.screen === "queue") { renderOverview(); renderQueue(); renderClients(); renderChecks(); }
   else if (S.screen === "review") renderReview();
   else if (S.screen === "documents") renderDocs();
+  else if (S.screen === "result") renderResult();
 }
 
 function newDocs() {
@@ -610,12 +642,12 @@ function renderOverview() {
     const all = undecided(), must = all.filter((it) => it.must);
     head = S.jobEnd ? t("doneTitle", { n: S.run.summary.n_docs, p: all.length }) : t("ovPending", { n: all.length });
     sub = must.length ? t("ovMust", { m: must.length }) + riskText(must) : t("ovLookOnly", { n: all.length });
-    btns = recheckB + expB(!!must.length) + btn("reviewBtn", t("startReview"), "primary", "", "", "Enter");
+    btns = (S.demo ? "" : recheckB) + expB(!!must.length) + btn("reviewBtn", t("startReview"), "primary", "", "", "Enter");
   } else {
     const ex = lastExport();
-    head = S.jobEnd && !Object.keys(S.review.decisions).length ? t("doneZero", { n: S.run.summary.n_docs }) : st.s4 ? t("exportedTitle") : t("allDoneTitle");
-    sub = st.s4 ? t("exportedSub", { who: esc(ex.user), when: ago(tsMs(ex.ts)) }) : t("allDoneSub");
-    btns = recheckB + expB(false);
+    head = S.jobEnd && !Object.keys(S.review.decisions).length ? t("doneZero", { n: S.run.summary.n_docs }) : st.s4 ? t(S.demo ? "demoExportedTitle" : "exportedTitle") : t("allDoneTitle");
+    sub = st.s4 ? t(S.demo ? "demoExportedSub" : "exportedSub", { who: esc(ex.user), when: ago(tsMs(ex.ts)) }) : t("allDoneSub");
+    btns = (S.demo ? "" : recheckB) + (st.s4 && S.result ? btn("resultBtn", t("resOpen"), "ghost", "", "fileText") : "") + expB(false);
   }
   if (S.jobEnd?.carried) sub += ` · ${t("carried", { n: S.jobEnd.carried })}`;
   $("#ovTitle").textContent = head;
@@ -625,6 +657,7 @@ function renderOverview() {
   $("#resumeBtn") && ($("#resumeBtn").onclick = () => startRun({ resume: intr.run_id }));
   $("#reviewBtn") && ($("#reviewBtn").onclick = startDeciding);
   $("#exportBtn") && ($("#exportBtn").onclick = () => confirmExport());
+  $("#resultBtn") && ($("#resultBtn").onclick = () => { S.screen = "result"; renderAll(); });
   $("#riskInfo") && ($("#riskInfo").onclick = (e) => { e.stopPropagation(); toast($("#riskInfo").title); });
   renderPeriod();
 }
@@ -683,7 +716,13 @@ function renderPeriod() {
   const A = s.agent || {}, off = S.status?.agent && !S.status.agent.available;
   const atext = agentMetaText(A, sp, t);
   const aline = atext ? atext + (!A.ran && off ? dot + t("agentOff") : "") : off ? t("agentOff") : "";
-  $("#periodCard").innerHTML = `<div class="strip">${cells}<div class="legend">${legend}</div></div>
+  // before and after: every voucher was checked here; only the must-decide ones need a person (numbers from this run)
+  const needYou = its.filter((it) => it.must).length;
+  const compare = `<div class="compare" role="group" aria-label="${esc(t("cmpAria", { a: ids.size, b: needYou }))}">
+      <div class="cmp"><span class="lbl">${esc(t("cmpBefore"))}</span><b class="big num">${ids.size}</b><span class="cs">${esc(t("cmpBeforeSub"))}</span></div>
+      <span class="cmparrow">${icon("arrowRight", 18)}</span>
+      <div class="cmp now"><span class="lbl">${esc(t("cmpAfter"))}</span><b class="big num">${needYou}</b><span class="cs">${esc(t("cmpAfterSub"))}</span></div></div>`;
+  $("#periodCard").innerHTML = `${compare}<div class="strip">${cells}<div class="legend">${legend}</div></div>
     <div class="periodmeta"><div>${t("metaRead")}</div><div>${last}</div>${aline ? `<div class="agline">${icon("bot", 13)}<span>${aline.split("\n").map(esc).join("<br>")}</span></div>` : ""}${pline ? `<div>${esc(pline)}</div>` : ""}${hist ? `<div>${hist}</div>` : ""}</div>`;
   $("#runPick") && ($("#runPick").onchange = (e) => { S.jobEnd = null; loadRun(e.target.value); });
 }
@@ -775,7 +814,7 @@ function renderClients() {
 // "Before you export": the four steps of the old guide as a checklist
 function renderChecks() {
   const st = stepState(), ex = lastExport();
-  const li = (ok, ic, a, b, bad) => `<li class="${ok ? "ok" : "no"}${bad ? " bad" : ""}"><span class="ci">${icon(ic, 17)}</span><span><b>${esc(a)}</b>${esc(b)}</span></li>`;
+  const li = (ok, ic, a, b, bad) => `<li class="${ok ? "ok" : "no"}${bad ? " bad" : ""}"><span class="ci">${icon(ic, 17)}</span><span><b>${esc(a)}</b>${b ? `<small>${esc(b)}</small>` : ""}</span></li>`;
   const sk = S.inbox.skipped?.length;
   const read = st.running ? (S.job.status === "agent"
       ? li(false, "clock", t("chkAgent", { i: Math.min((S.job.agent_i || 0) + 1, S.job.agent_n || 0), n: S.job.agent_n || 0 }), t("chkReadSub"))
@@ -906,8 +945,9 @@ function renderReview() {
     const aok = !x && agentOk(dd);
     const line = x ? (x.dec ? `${t("tabDone")} · ${t("d_" + x.dec.decision)}` : ruleVerdict(x.primary.rule_id)) : aok ? t("agentShort") : t("noEx");
     const tot = x ? x.total : dd.fields?.total;
-    return `<li class="${id === docId ? "sel" : ""} ${!x || x.dec ? "done" : ""}" data-id="${esc(id)}"><i class="sdot ${!x ? (aok ? "a" : "n") : x.dec ? "d" : x.must ? "" : "w"}"></i>
-      <span class="a">${esc(shortName(clientName(x?.client_id || dd.client_id)))}</span><span class="t num">${esc(nt(tot))}</span><span class="b">${esc(line)}</span></li>`;
+    const inv = x ? x.inv : dd.fields?.invoice_no, cid = x?.client_id || dd.client_id || "";
+    return `<li class="${id === docId ? "sel" : ""} ${!x || x.dec ? "done" : ""}" data-id="${esc(id)}" title="${esc(shortName(clientName(cid)) + " " + (inv || id))}"><i class="sdot ${!x ? (aok ? "a" : "n") : x.dec ? "d" : x.must ? "" : "w"}"></i>
+      <span class="f"><b>${esc(cid)}</b> <span class="mono">${esc(inv ? String(inv).slice(-4) : "")}</span></span><span class="a">${esc(shortName(clientName(x?.client_id || dd.client_id)))}</span><span class="t num">${esc(nt(tot))}</span><span class="b">${esc(line)}</span></li>`;
   }).join("");
   $$("#mini li").forEach((li) => (li.onclick = () => openDoc(li.dataset.id, v.mode, true)));
   $("#mini li.sel")?.scrollIntoView({ block: "nearest" });
@@ -938,18 +978,21 @@ function renderReview() {
       const rd = docById(r); return `<button class="relbtn" data-open="${esc(r)}">${rd ? `<img src="img/${esc(rd.image)}" alt="">` : ""}<span class="mono">${esc(r)}</span></button>`;
     }).join("")}</div>` : "";
     const st = stake(e, it || {});
-    return `<div class="exb ${i ? "also" : ""}">${i ? `<div class="lbl">${esc(t("also"))}</div>` : ""}
-      <div class="verdict">${esc(ruleVerdict(e.rule_id))}${st ? `<small>${esc(st)}</small>` : ""}</div>
-      <details data-w="${i}" ${S.whyOpen.has(i) ? "open" : ""}><summary>${esc(t("reasonLaw"))}${icon("chevronDown", 14)}</summary>
-        <dl><dt>${esc(t("dWhy"))}</dt><dd><b>${esc(ruleTitle(e))}</b><br>${esc(ruleWhy(e))}</dd>
+    const dl = `<dl><dt>${esc(t("dWhy"))}</dt><dd><b>${esc(ruleTitle(e))}</b><br>${esc(ruleWhy(e))}</dd>
         ${cites ? `<dt>${esc(t("dLaw"))}</dt><dd class="cites">${cites}</dd>` : ""}
         ${evs || rel ? `<dt>${esc(t("dEvidence"))}</dt><dd>${evs}${rel}</dd>` : ""}
-        ${R.check ? `<dt>${esc(t("dCheck"))}</dt><dd>${esc(R.check)}</dd>` : ""}</dl></details></div>`;
+        ${R.check ? `<dt>${esc(t("dCheck"))}</dt><dd>${esc(R.check)}</dd>` : ""}</dl>`;
+    // another reason on the same voucher: one line until opened, so the fields below stay in view
+    if (i) return `<details class="exb also" data-w="${i}" ${S.whyOpen.has(i) ? "open" : ""}><summary><span class="lbl">${esc(t("also"))}</span>
+        <b>${esc(ruleVerdict(e.rule_id))}</b>${icon("chevronDown", 14)}</summary>${st ? `<p class="alsost">${esc(st)}</p>` : ""}${dl}</details>`;
+    return `<div class="exb">
+      <div class="verdict">${esc(ruleVerdict(e.rule_id))}${st ? `<small>${esc(st)}</small>` : ""}</div>
+      <details data-w="${i}" ${S.whyOpen.has(i) ? "open" : ""}><summary>${esc(t("reasonLaw"))}${icon("chevronDown", 14)}</summary>${dl}</details></div>`;
   };
   const A = d.agent, aok = agentOk(d);
   $("#viewEx").innerHTML = exs.length
     ? `<div class="lbl"><i class="sdot ${it.must ? "" : "w"}"></i>${esc(it.must ? t("whyMust") : t("whyLook"))}</div>` + exs.map(block).join("")
-      + (it.paper && !it.dec ? `<p class="paperhint">${icon("receipt", 14)}<span>${esc(t("paperHint"))}</span></p>` : "")
+      + (it.paper && !it.dec ? `<details class="paperhint"><summary>${icon("receipt", 14)}<span>${esc(t("paperHintShort"))}</span>${icon("chevronDown", 14)}</summary><p>${esc(t("paperHint"))}</p></details>` : "")
     : aok ? `<div class="lbl"><i class="sdot a"></i>${esc(t("agHeldWas"))}</div><ul class="agwas">${(A.held_exceptions || []).map((e) =>
         `<li><s>${esc(ruleVerdict(e.rule_id))}</s>${(e.evidence_fields || []).length ? `<small>${esc(e.evidence_fields.map((x) => t("f_" + x)).join(S.lang === "zh" ? "、" : ", "))}</small>` : ""}</li>`).join("")}</ul>
         <div class="verdict agv">${icon("check", 16)}<span>${esc(t("agSumVerified"))}</span></div>`
@@ -957,7 +1000,7 @@ function renderReview() {
   renderAgentBox(d);
   // toggle events arrive after the fact: ignore one from a panel that was already redrawn or another voucher
   $$("#viewEx details").forEach((x) => x.addEventListener("toggle", () => {
-    if (!x.isConnected || S.view?.docId !== docId) return;
+    if (!x.isConnected || S.view?.docId !== docId || x.dataset.w == null) return;
     x.open ? S.whyOpen.add(+x.dataset.w) : S.whyOpen.delete(+x.dataset.w);
   }));
   $$("#viewEx [data-open]").forEach((b) => (b.onclick = () => openDoc(b.dataset.open, v.mode, true)));
@@ -1121,6 +1164,7 @@ function renderAgentBox(d) {
   $("#agRestore") && ($("#agRestore").onclick = () => agentOverride("restore"));
 }
 async function agentOverride(action) {
+  if (S.demo) { toast(t("demoNoEdit")); return; }
   const { d } = viewDoc();
   if (!d || !S.runId) return;
   try { await post("api/agent-override", { run: S.runId, doc_id: d.doc_id, action }); }
@@ -1283,6 +1327,7 @@ function toggleMini() {
 
 // ---- correcting a field the reader got wrong (server: /api/correct, ledger_room/corrections.py) ----
 function startEdit(field) {
+  if (S.demo) { toast(t("demoNoEdit")); return; }
   const { d } = viewDoc();
   if (!d?.fields || d.platform || !EDITABLE.includes(field)) return;
   const v = d.fields[field];
@@ -1450,6 +1495,7 @@ function ask(title, html, okLabel, setup) {
   });
 }
 async function confirmRun() {
+  if (S.demo) { toast(t("demoNoRun")); return; }
   const n = S.inbox.docs.length;
   const per = S.run?.summary?.mean_read_s && S.runId?.endsWith("-live") ? S.run.summary.mean_read_s : null;
   const html = `<p>${t("confirmRunBody", { n, m: S.inbox.clients.length })}</p>` +
@@ -1512,9 +1558,7 @@ async function followJob(job) {
 }
 
 // ---------- export ----------
-async function confirmExport() {
-  closePops();
-  if (!S.run) { toast(t("expNoRun")); return; }
+function exportCounts() {
   const c = { ready: 0, nonded: 0, exclude: 0, defer: 0, notin: 0, hold: 0 };
   const decided = S.review.decisions || {};
   Object.entries(S.review.status || {}).forEach(([doc, st]) => {
@@ -1526,16 +1570,186 @@ async function confirmExport() {
     else if (st === "HOLD") c.hold++;
     else c.notin++;
   });
-  const p = pendingMust().length;
+  return c;
+}
+const countRows = (c) => {
   const row = (k, v, cls = "") => `<tr class="${cls}"><td>${k}</td><td class="num">${v}</td></tr>`;
+  return `${row(t("expReady"), c.ready)}${c.nonded ? row(t("expNonded"), c.nonded, "sub") : ""}${row(t("expExclude"), c.exclude)}${row(t("expDefer"), c.defer)}${row(t("expNotIn"), c.notin)}${c.hold ? row(t("expHold"), c.hold, "hot") : ""}`;
+};
+async function confirmExport() {
+  closePops();
+  if (!S.run) { toast(t("expNoRun")); return; }
+  const c = exportCounts();
+  const p = pendingMust().length;
   const ex = lastExport();
-  const html = `<table class="counts">${row(t("expReady"), c.ready)}${c.nonded ? row(t("expNonded"), c.nonded, "sub") : ""}${row(t("expExclude"), c.exclude)}${row(t("expDefer"), c.defer)}${row(t("expNotIn"), c.notin)}${c.hold ? row(t("expHold"), c.hold, "hot") : ""}</table>
-    ${p ? `<p class="lockline">${icon("lock", 14)}${esc(t("expLocked", { n: p }))}</p>` : `<p class="muted">${t("expNote")}</p>`}
-    ${ex ? `<p class="warnline">${esc(t("expAgain", { who: ex.user, when: ago(tsMs(ex.ts)) }))}</p>` : ""}
-    <p><a class="dl2" href="api/export-summary?run=${encodeURIComponent(S.runId)}">${icon("download", 14)}${t("expSummary")}</a></p>`;
-  if (!(await ask(t("confirmExpTitle"), html, p ? null : t("expGo")))) return;
-  location.href = `api/export?run=${encodeURIComponent(S.runId)}${um()}`;
-  setTimeout(async () => { await loadReview(); renderAll(); }, 1500);
+  // a locked export on a sample inbox offers demo mode, so the end of the flow can be seen without a record
+  const demoOffer = p && !S.demo && canDemo() ? `<p class="demooffer">${icon("flask", 14)}<span>${esc(t("demoOffer"))}</span><button type="button" class="btn ghost sm" id="demoFromExp">${esc(t("demoStart"))}</button></p>` : "";
+  const html = `<table class="counts">${countRows(c)}</table>
+    ${p ? `<p class="lockline">${icon("lock", 14)}${esc(t("expLocked", { n: p }))}</p>` : `<p class="muted">${t(S.demo ? "expNoteDemo" : "expNote")}</p>`}
+    ${demoOffer}
+    ${ex && !S.demo ? `<p class="warnline">${esc(t("expAgain", { who: ex.user, when: ago(tsMs(ex.ts)) }))}</p>` : ""}
+    ${S.demo ? "" : `<p><a class="dl2" href="api/export-summary?run=${encodeURIComponent(S.runId)}">${icon("download", 14)}${t("expSummary")}</a></p>`}`;
+  const setup = (dlg) => {
+    const b = $("#demoFromExp", dlg);
+    if (b) b.onclick = () => { dlg.close("cancel"); startDemo(); };
+    (p ? $("#cfCancel") : $("#cfOk")).focus();
+  };
+  if (!(await ask(t(S.demo ? "confirmExpTitleDemo" : "confirmExpTitle"), html, p ? null : t(S.demo ? "expGoDemo" : "expGo"), setup))) return;
+  if (S.demo) return demoExport();
+  return realExport();
+}
+// the real export: the server writes it to the review log; the file is saved here and the result screen shows it
+async function realExport() {
+  const run = S.runId;
+  let r;
+  try { r = await fetch(`api/export?run=${encodeURIComponent(run)}${um()}`); } catch (e) { setOffline(true); toast(t("expFail")); return; }
+  setOffline(false);
+  if (r.status === 401) { await login(); return realExport(); }
+  if (!r.ok) { let b = {}; try { b = await r.json(); } catch (e) { /* not JSON */ } toast(b.error || t("expFail")); return; }
+  const csv = await r.text();
+  const name = (/filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "") || [])[1] || `ledger_room_${run}_media.csv`;
+  const media = { name, csv };
+  saveFile(media);
+  await loadReview();
+  const ex = lastExport();
+  showResult({ demo: false, run, counts: exportCounts(), media,
+    files: [media, { name: `ledger_room_${run}_401_summary.csv`, href: `api/export-summary?run=${encodeURIComponent(run)}` }],
+    who: ex?.user || S.me?.user || "", ts: ex?.ts || new Date().toISOString() });
+}
+
+// ---------- demo mode: synthetic sample inboxes only; decisions stay in this tab, nothing goes on record ----------
+const canDemo = () => !!(S.inbox?.synthetic && S.runId && S.run?.docs);
+function applyDemo(id, decision, at) {
+  if (decision === "undo") delete S.review.decisions[id];
+  else S.review.decisions[id] = { decision, user: t("demoUser"), ts: new Date(at).toISOString(), demo: true };
+}
+function startDemo() {
+  if (!canDemo() || S.demo) return;
+  closePops();
+  S.demo = true; S.demoRun = S.runId; S.last = null; S.result = null;
+  // starts from the decisions already on record, copied: what happens here never reaches the server
+  S.review.decisions = JSON.parse(JSON.stringify(S.review.decisions || {}));
+  Object.values(S.review.decisions).forEach((d) => { delete d.pending; });
+  S.review.exports = [];
+  toast(t("demoOn"));
+  renderAll();
+}
+async function endDemo() {
+  S.demo = false; S.demoRun = null; S.last = null; S.result = null;
+  if (S.screen === "result") S.screen = S.page;
+  await loadReview();
+  toast(t("demoOff"));
+  renderAll();
+}
+function restartDemo() {
+  S.review.decisions = {}; S.review.exports = []; S.result = null; S.last = null;
+  if (S.screen === "result") S.screen = "queue";
+  renderAll();
+}
+// every voucher still waiting gets the suggested decision (in this tab only); Z takes them all back
+function demoFill() {
+  const list = undecided();
+  if (!list.length) return;
+  const at = Date.now();
+  const prev = list.map((it) => ({ id: it.doc_id, d: null }));
+  list.forEach((it) => applyDemo(it.doc_id, it.suggest, at));
+  S.last = { run: S.runId, prev, demo: true };
+  toast(t("demoFilled", { n: list.length }), undoLast);
+  if (S.screen === "review") closeReview(); else renderAll();
+}
+function renderDemo() {
+  const bar = $("#demoBar"), b = $("#demoBtn");
+  b.hidden = S.demo || !canDemo();
+  b.innerHTML = icon("flask", 13) + esc(t("demoStart"));
+  bar.hidden = !S.demo;
+  if (!S.demo) { bar.innerHTML = ""; return; }
+  const n = S.inbox ? undecided().length : 0;
+  bar.innerHTML = `${icon("flask", 15)}<b>${esc(t("demoTitle"))}</b><span class="dtxt">${esc(t("demoLine"))}</span><span class="sp"></span>
+    ${n ? `<button class="btn sm ghost" id="demoFill">${esc(t("demoFill", { n }))}</button>` : ""}<button class="btn sm ghost" id="demoEnd">${esc(t("demoEnd"))}</button>`;
+  $("#demoFill") && ($("#demoFill").onclick = demoFill);
+  $("#demoEnd").onclick = endDemo;
+}
+async function demoExport() {
+  const run = S.runId;
+  const decisions = Object.fromEntries(Object.entries(S.review.decisions || {}).map(([k, v]) => [k, v.decision]));
+  let r;
+  try { r = await post("api/demo-export", { run, decisions }); } catch (e) { toast(e.message || t("expFail")); return; }
+  if (S.runId !== run || !S.demo) return;
+  const ts = new Date().toISOString();
+  S.review.exports = [{ user: t("demoUser"), ts, counts: r.counts, demo: true }];
+  showResult({ demo: true, run, counts: exportCounts(), media: r.media, files: [r.media, r.summary], who: t("demoUser"), ts });
+}
+
+// ---------- the result screen: the end of the flow ----------
+function saveFile(f) {
+  if (f.href) { location.href = f.href; return; }
+  const blob = new Blob(["\ufeff" + String(f.csv || "").replace(/^\ufeff/, "")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = f.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+// a CSV text as rows of cells (quotes and doubled quotes; the files come from export.py)
+function parseCsv(text) {
+  const out = []; let row = [], cell = "", q = false;
+  const s = String(text || "").replace(/^\ufeff/, "");
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (q) { if (ch === '"') { if (s[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && s[i + 1] === "\n") i++; row.push(cell); out.push(row); row = []; cell = ""; }
+    else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); out.push(row); }
+  return out;
+}
+function showResult(r) {
+  r.rows = parseCsv(r.media?.csv);
+  S.result = r;
+  $("#toast").hidden = true;
+  S.screen = "result"; S.view = null;
+  closePops();
+  renderAll();
+}
+// the preview's columns: [column of the CSV, its heading]
+// (format and deduction codes share one column: "21 · 1")
+const PV_COLS = [["client_id", "pvClient"], ["invoice_no", "pvInv"], ["date", "pvDate"], ["format_code_格式代號", "pvCodes"],
+  ["tax", "pvTax"], ["total", "pvTotal"], ["status", "pvStatus"], ["review_decision", "pvDecision"]];
+function renderResult() {
+  const r = S.result;
+  if (!r) { S.screen = S.page; return renderAll(); }
+  const c = r.counts, head = r.rows[0] || [], body = r.rows.slice(1).filter((x) => x.length > 1);
+  const decided = body.filter((x) => x[head.indexOf("review_decision")]).length;
+  $("#resTitle").textContent = t(r.demo ? "resTitleDemo" : "resTitle");
+  $("#resSub").innerHTML = esc(t(r.demo ? "resSubDemo" : "resSub", { n: body.length, d: decided, r: c.ready, who: r.who, when: ago(tsMs(r.ts)) }));
+  $("#resBtns").innerHTML = (r.demo ? btn("resEnd", t("demoEnd"), "ghost") + btn("resAgain", t("resAgain"), "ghost", "", "undo")
+    : btn("resLog", t("resLog"), "ghost", "", "history")) + btn("resBack", t("resBack"), "primary", "", "arrowLeft");
+  $("#resEnd") && ($("#resEnd").onclick = endDemo);
+  $("#resAgain") && ($("#resAgain").onclick = restartDemo);
+  $("#resLog") && ($("#resLog").onclick = () => go("log"));
+  $("#resBack").onclick = () => go("queue");
+  const kb = (f) => (f.csv ? Math.max(1, Math.round(new Blob([f.csv]).size / 1024)) : null);
+  const lines = (f) => (f.csv ? parseCsv(f.csv).filter((x) => x.length > 1).length - 1 : null);
+  $("#resFiles").innerHTML = r.files.map((f, k) => {
+    const meta = [lines(f) != null ? t("resLines", { n: lines(f) }) : "", kb(f) ? `${kb(f)} KB` : ""].filter(Boolean).join(S.lang === "zh" ? "・" : " · ");
+    return `<li>${icon("fileText", 18)}<div class="grow"><b class="ftitle">${esc(k ? t("resSummaryNote") : t("resMediaNote"))}</b><div class="fmeta">${esc(meta)}</div><div class="fname mono" title="${esc(f.name)}">${esc(f.name)}</div></div>
+      <button class="btn ghost sm" data-file="${k}">${icon("download", 14)}<span>${esc(t("resDownload"))}</span></button></li>`;
+  }).join("");
+  $$("#resFiles [data-file]").forEach((b) => (b.onclick = () => saveFile(r.files[+b.dataset.file])));
+  $("#resCounts").innerHTML = countRows(c);
+  const idx = PV_COLS.map(([k]) => head.indexOf(k));
+  const R = ["net", "tax", "total"];
+  $("#resPrevSub").textContent = t("resPrevSub", { n: body.length });
+  $("#resPreview").innerHTML = `<thead><tr>${PV_COLS.map(([k, h]) => `<th class="${R.includes(k) ? "r" : ""}">${esc(t(h))}</th>`).join("")}</tr></thead>
+    <tbody>${body.map((x) => `<tr>${PV_COLS.map(([k], n) => {
+      const v = idx[n] >= 0 ? x[idx[n]] : "";
+      if (k === "status") return `<td><span class="st st-${esc(v)}">${esc(t("st_" + v))}</span></td>`;
+      if (k === "review_decision") return `<td>${v ? esc(t("d_" + v)) : '<span class="muted">' + esc(t("pvRule")) + "</span>"}</td>`;
+      if (R.includes(k)) return `<td class="r num">${esc(v === "" ? "" : nt(v))}</td>`;
+      if (k.startsWith("format")) { const dd = x[head.indexOf("deduction_code_扣抵代號")] || ""; return `<td class="mono">${esc([v, dd].filter(Boolean).join(" · "))}</td>`; }
+      return `<td class="${k === "invoice_no" ? "mono" : ""}">${esc(v)}</td>`;
+    }).join("")}</tr>`).join("")}</tbody>`;
 }
 
 init();

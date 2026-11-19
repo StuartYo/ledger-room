@@ -41,6 +41,8 @@ from ledger_room import corrections, export, keys, pipeline, privacy  # noqa: E4
 from ledger_room.pipeline import DATA, OUT, AuditLog  # noqa: E402
 from web import users as userdb  # noqa: E402
 
+mimetypes.add_type("font/ttf", ".ttf")         # the bundled UI fonts (web/static/fonts, SIL OFL 1.1)
+
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "web" / "static"
 JOBS: dict[str, dict] = {}
@@ -190,6 +192,18 @@ def inboxes() -> list[dict]:
                     "name": {"zh": nm.get("zh") or p.name, "en": nm.get("en") or p.name}})
     order = list(names or {})
     return sorted(out, key=lambda b: order.index(b["set"]) if b["set"] in order else len(order))
+
+
+def run_is_synthetic(run: str, result: dict) -> bool:
+    """A run of a synthetic sample inbox: the inbox's clients.json says so when it is there, else the result does."""
+    st = (result.get("summary") or {}).get("set") or (run[5:] if run.startswith("eval-") else run.split("-")[0])
+    cj = DATA / str(st) / "clients.json"
+    if valid_run(str(st)) and lexically_inside(cj, DATA) and cj.is_file():
+        try:
+            return json.loads(cj.read_text(encoding="utf-8")).get("synthetic") is True
+        except (OSError, ValueError):
+            return False
+    return result.get("synthetic") is True
 
 
 def server_utc_offset_s():
@@ -865,6 +879,48 @@ class H(BaseHTTPRequestHandler):
             exs = privacy.mask_entries(exs, privacy.personal_names(stored))
         return self._json({"ok": True, "changed": changed, "doc_id": doc, "action": action, "exceptions": exs})
 
+    def _demo_export(self, body: dict, s: dict):
+        """Demo mode, synthetic sample inboxes only: the export a set of decisions made in the browser would give,
+        {run, decisions: {doc_id: decision}}. Writes nothing: no review log entry, no operation log entry, no file.
+        Personal data is always masked. The real export (GET /api/export) is the only one that goes on record."""
+        run = str(body.get("run", ""))
+        if not valid_run(run):
+            return self._json({"error": "bad run"}, 400)
+        rp = self._inside(OUT / "runs" / run / "result.json", OUT / "runs")
+        if rp is None:
+            return self._json({"error": "unknown run"}, 400)
+        stored = json.loads(rp.read_text(encoding="utf-8"))
+        if not run_is_synthetic(run, stored):
+            return self._json({"error": "demo mode is for the synthetic sample inboxes only", "code": "not_synthetic"}, 403)
+        if "docs" not in stored or "clients" not in stored:
+            return self._json({"error": "this run has no documents to export"}, 400)
+        raw = body.get("decisions") or {}
+        if not isinstance(raw, dict):
+            return self._json({"error": "decisions must be an object"}, 400)
+        known = ({d.get("doc_id") for d in stored.get("docs", [])}
+                 | {e.get("doc_id") for e in (stored.get("period_check") or {}).get("exceptions", [])})
+        review = {}
+        for doc, dec in raw.items():
+            if doc not in known or dec not in export.DECISIONS:
+                return self._json({"error": "unknown document or decision", "doc_id": str(doc)[:200]}, 400)
+            review[doc] = {"decision": dec, "user": "demo", "note": "demo mode, not logged"}
+        result = effective_result(stored, run)
+        names = privacy.personal_names(result)
+        media = privacy.mask_csv(export.reviewed_csv_text(result, review), names)
+        counts: dict[str, int] = {}
+        for r in export.rows(result, review):
+            counts[r["status"]] = counts.get(r["status"], 0) + 1
+        import csv
+        import io
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=export.SUMMARY_COLUMNS, lineterminator="\r\n")
+        w.writeheader()
+        w.writerows(export.period_summary(result))
+        summary = privacy.mask_csv("﻿" + buf.getvalue(), names)
+        return self._json({"demo": True, "logged": False, "counts": counts, "reviewed": len(review),
+                           "media": {"name": f"ledger_room_{run}_media_reviewed_masked_DEMO.csv", "csv": media},
+                           "summary": {"name": f"ledger_room_{run}_401_summary_DEMO.csv", "csv": summary}})
+
     def _drain(self) -> None:
         """Read and drop a refused request's body (closing with unread data makes Windows reset the connection
         before the client sees the error)."""
@@ -936,6 +992,8 @@ class H(BaseHTTPRequestHandler):
             review_log(run).add("review", doc_id=doc, decision=decision, note=note, user=s["user"], role=s["role"])
             oplog("review", user=s["user"], run_id=run, doc_id=doc, decision=decision, ip=self._ip())
             return self._json({"ok": True, "doc_id": doc, "decision": decision, "user": s["user"]})
+        if path == "/api/demo-export":
+            return self._demo_export(body, s)
         if path == "/api/correct":
             return self._correct(body, s)
         if path == "/api/agent-override":
