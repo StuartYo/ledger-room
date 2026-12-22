@@ -724,9 +724,11 @@ def decide_net_tax(ev: dict, total: int | None, dtype: str | None, net_m: int | 
 
 
 class Reader:
-    def __init__(self, model_dir: str = DEFAULT_MODEL_DIR, device: str | None = None):
+    def __init__(self, model_dir: str | None = None, device: str | None = None):
         import openvino as ov
         import openvino_genai as g
+        from .get_model import find_model_dir
+        model_dir = model_dir or find_model_dir()
         self._g, self._ov = g, ov
         core = ov.Core()
         self.device = device or os.environ.get("LEDGER_DEVICE") or ("GPU" if any(d.startswith("GPU") for d in core.available_devices) else "CPU")

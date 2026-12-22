@@ -18,6 +18,9 @@ Access control (bookkeepers' safeguard regulation Arts. 15, 17 and 19):
 from __future__ import annotations
 
 import argparse
+import ctypes
+import errno
+import http.client
 import ipaddress
 import json
 import mimetypes
@@ -30,6 +33,7 @@ import threading
 import time
 import traceback
 import uuid
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -37,7 +41,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # allow `python web/server.py`
 
 from ledger_room import agent as agentlib  # noqa: E402
-from ledger_room import corrections, export, keys, pipeline, privacy  # noqa: E402
+from ledger_room import corrections, export, get_model, keys, pipeline, privacy  # noqa: E402
 from ledger_room.pipeline import DATA, OUT, AuditLog  # noqa: E402
 from web import users as userdb  # noqa: E402
 
@@ -59,6 +63,7 @@ RUN_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 OPLOG: AuditLog | None = None
 _reader = None
 _reader_lock = threading.Lock()
+MODEL = {"since": None, "took_s": None, "error": None}   # the load that is running, or how the last one went
 _agent = None                         # the review agent (27B with tools, ledger_room/agent.py), loaded with the reader
 _agent_err: str | None = None
 PUBLIC = {"/", "/index.html", "/favicon.ico", "/api/login", "/api/me", "/api/logout"}
@@ -72,6 +77,7 @@ REVIEW_LOGS: dict[str, AuditLog] = {}  # run id -> its review log (decisions on 
 REVIEW_LOCK = threading.Lock()
 OVERRIDE_LOCK = threading.Lock()
 RUNNING = {"queued", "loading model", "reading", "agent"}
+RESUMABLE = RUNNING | {"stopped", "error"}     # in a job.json whose check is no longer running
 UI_INBOXES = ROOT / "web" / "inboxes.json"
 BOX_CACHE: dict[str, dict] = {}       # run id -> runs/<run>/field_boxes.json (tight field boxes, drawing only)
 BOX_LOCK = threading.Lock()
@@ -95,25 +101,89 @@ def hardware_name() -> str | None:
     return _HW[dev]
 
 
+def no_model() -> pipeline.UserError:
+    env = os.environ.get("LEDGER_MODEL_DIR")
+    return pipeline.UserError(
+        ("找不到讀單據用的模型" + (f"（LEDGER_MODEL_DIR 指到 {env}，那裡沒有模型檔）" if env else "")
+         + f"。在專案資料夾打開命令提示字元，執行這一行就會下載（約 2 GB，只有這一步要連網）：{get_model.COMMAND}"),
+        ("The model that reads the vouchers is not on this computer" + (f" (LEDGER_MODEL_DIR points to {env}, which has "
+                                                                        "no model files)" if env else "")
+         + f". Open a command prompt in the project folder and run this line to download it (about 2 GB, the only step "
+         f"that needs the internet): {get_model.COMMAND}"), "no_model")
+
+
+def load_error(e: Exception) -> pipeline.UserError:
+    if isinstance(e, MemoryError) or re.search(r"alloc|memory|OUT_OF_", str(e), re.I):
+        return pipeline.UserError("記憶體不夠，模型載不進來。關掉用不到的程式和瀏覽器分頁，再按一次檢查。",
+                                  "Not enough memory to load the model. Close programs and browser tabs you do not need, "
+                                  "then start the check again.", "model_failed")
+    why = f"{type(e).__name__}: {e}".split("\n")[0][:200]
+    return pipeline.UserError(f"模型載不進來。先重新開機再試；還是不行，可能是模型檔沒下載完整，執行這一行會補齊：{get_model.COMMAND}"
+                              f"（{why}）",
+                              "The model could not be loaded. Restart the computer and try again; if that does not help, the "
+                              f"download may be incomplete, and this line completes it: {get_model.COMMAND} ({why})",
+                              "model_failed")
+
+
+def warm_up(reader) -> None:
+    """A blank page through OCR and the model (one token): otherwise the first voucher takes some seconds longer."""
+    from PIL import Image
+    from ledger_room.ocr import read_lines
+    page = Image.new("RGB", (640, 896), "white")
+    read_lines(page)
+    reader.generate("1", page, max_new_tokens=1)
+
+
 def get_reader():
+    """The reader, loaded and warmed up the first time it is asked for (at start-up, main() asks in the background)."""
     global _reader
     with _reader_lock:
         if _reader is None:
-            from ledger_room.reader import Reader
-            _reader = Reader()
+            model_dir = get_model.find_model_dir()
+            if not get_model.has_model(model_dir):
+                raise no_model()
+            MODEL.update(since=time.time(), error=None)
+            try:
+                from ledger_room.reader import Reader
+                r = Reader(model_dir)
+                warm_up(r)
+                MODEL["took_s"] = round(time.time() - MODEL["since"], 1)
+                _reader = r
+            except Exception as e:
+                MODEL["error"] = load_error(e)
+                raise MODEL["error"] from e
+            finally:
+                MODEL["since"] = None
     return _reader
+
+
+def model_status() -> dict:
+    """Where the model is, for /api/status: no_model, not_loaded (only with --no-preload, or a model downloaded while
+    the app was open), loading, ready or failed; seconds so far (loading) or in all (ready); what went wrong."""
+    err, since = None, MODEL["since"]
+    if _reader is not None:
+        state, secs = "ready", MODEL["took_s"]
+    elif since:
+        state, secs = "loading", round(time.time() - since, 1)
+    else:
+        secs, err = None, MODEL["error"]
+        if not get_model.has_model(get_model.find_model_dir()):
+            err = no_model()
+        state = {"no_model": "no_model", "model_failed": "failed"}[err.code] if err else "not_loaded"
+    return {"state": state, "elapsed_s": secs, "error": err and err.zh, "error_en": err and err.en}
 
 
 def get_agent():
     """The agent model, loaded on the first live check when this machine has one (agent.availability()); None when
     it has none or it failed to load (the check then runs without it and says so)."""
     global _agent, _agent_err
-    with _reader_lock:
-        if _agent is None and _agent_err is None and agentlib.availability()["available"]:
-            try:
-                _agent = agentlib.Agent()
-            except Exception as e:      # e.g. not enough card memory: the check goes on without the agent
-                _agent_err = f"{type(e).__name__}: {e}"[:300]
+    if _agent is None and _agent_err is None and agentlib.availability()["available"]:    # else: no wait for the lock
+        with _reader_lock:
+            if _agent is None and _agent_err is None:
+                try:
+                    _agent = agentlib.Agent()
+                except Exception as e:      # e.g. not enough card memory: the check goes on without the agent
+                    _agent_err = f"{type(e).__name__}: {e}"[:300]
     return _agent
 
 
@@ -218,7 +288,10 @@ def server_utc_offset_s():
 
 
 def public_job(job: dict) -> dict:
-    return {k: v for k, v in job.items() if not k.startswith("_") and k != "trace"}
+    out = {k: v for k, v in job.items() if not k.startswith("_") and k != "trace"}
+    if job.get("status") == "loading model":
+        out["model_elapsed_s"] = model_status()["elapsed_s"]
+    return out
 
 
 def save_job(job: dict) -> None:
@@ -238,34 +311,95 @@ def save_job(job: dict) -> None:
 
 
 def interrupted_runs(set_name: str) -> list[dict]:
-    """Checks on this inbox that stopped before the end (server stopped or crashed): job.json, no result.json."""
+    """Checks on this inbox that ended before the last document (stopped by a person, an error, or the app closed or
+    crashed) and can be continued: job.json, no result.json, and no finished check since."""
     rd = OUT / "runs"
     live_ids = {j.get("run_id") for j in JOBS.values() if j.get("status") in RUNNING}
     out = []
-    for p in sorted(rd.glob(f"{set_name}-*/job.json"), reverse=True) if rd.exists() else []:
+    ours = re.compile(re.escape(set_name) + r"-\d{8}-\d{6}(-|$)")
+    for p in sorted((p for p in rd.glob(f"{set_name}-*") if ours.match(p.name)), reverse=True) if rd.exists() else []:
+        if (p / "result.json").exists():
+            break
         try:
-            j = json.loads(p.read_text(encoding="utf-8"))
+            j = json.loads((p / "job.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if (j.get("set") != set_name or j.get("status") not in RUNNING or j.get("run_id") in live_ids
-                or (p.parent / "result.json").exists()):
+        n_done = len(j.get("done") or [])
+        if (j.get("status") not in RESUMABLE or j.get("run_id") in live_ids
+                or (j["status"] not in RUNNING and not n_done)):       # nothing read yet: nothing to continue
             continue
-        out.append({k: j.get(k) for k in ("run_id", "i", "n", "user", "started", "live")}
-                   | {"n_done": len(j.get("done") or [])})
+        out.append({k: j.get(k) for k in ("run_id", "i", "n", "user", "started", "live", "status", "error", "error_en",
+                                          "reread")} | {"n_done": n_done})
     return out[:3]
+
+
+def keep_awake(on: bool) -> None:
+    """Windows does not go to sleep by itself while a check runs. Windows ties this to the calling thread."""
+    if os.name == "nt":
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 1
+        ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0)))
+
+
+class Stopped(Exception):
+    """A person pressed Stop."""
+
+
+def stop_check(job: dict) -> None:
+    if job.get("stopping"):
+        raise Stopped
+
+
+def reader_for(job: dict):
+    """get_reader() in a thread of its own, so that Stop works while the model loads (the load itself goes on)."""
+    got: dict = {}
+
+    def work():
+        try:
+            got["reader"] = get_reader()
+        except Exception as e:
+            got["error"] = e
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    while t.is_alive():
+        t.join(0.2)
+        stop_check(job)
+    if "error" in got:
+        raise got["error"]
+    return got["reader"]
+
+
+def explain(e: Exception) -> pipeline.UserError:
+    if isinstance(e, pipeline.UserError):
+        return e
+    if isinstance(e, OSError) and e.errno in (errno.ENOSPC, errno.EACCES, errno.EPERM):
+        return pipeline.disk_error(Path(str(e.filename or "")), e)
+    why = f"{type(e).__name__}: {e}"[:300]
+    return pipeline.UserError(f"程式遇到沒料到的狀況。讀過的單據都留著，再按一次檢查會接著做；還是不行，把這段文字交給協助你的人：{why}",
+                              "Something unexpected happened. The vouchers already read are kept, so starting the check again "
+                              f"continues from there. If it happens again, pass this on to whoever helps you: {why}")
 
 
 def run_job(job_id: str, set_name: str, live: bool, user: str, reuse: set[str] | None = None,
             resumed_from: str | None = None):
     job = JOBS[job_id]
     secs: list[float] = []
+    reread_all = job.get("reread") is True
+    again = {job["reread"]} - (reuse or set()) if isinstance(job.get("reread"), str) else set()
+    keep_awake(True)
     try:
         reader = agent = None
+        docs = pipeline.load_inbox(set_name)[1]
+        model_id = Path(get_model.find_model_dir()).name
+        job["n"] = len(docs)
         if live:
-            job["status"] = "loading model"
-            save_job(job)
-            reader = get_reader()
-            job["model"], job["device"] = reader.model_id, reader.device
+            todo = {d["doc_id"] for d in docs} - (reuse or set()) if reread_all else again
+            todo = todo | set(pipeline.unread(docs, model_id))
+            job.update(model=model_id, n_to_read=len(todo))
+            if todo:        # everything already read: no need for the model, or to wait for it
+                job["status"] = "loading model"
+                save_job(job)
+                reader = reader_for(job)
+                job["model"], job["device"] = reader.model_id, reader.device
             agent = get_agent()
             job["agent"] = {"model": agent.model_id, "device": agent.device} if agent is not None else None
         job["status"] = "reading"
@@ -280,6 +414,7 @@ def run_job(job_id: str, set_name: str, live: bool, user: str, reuse: set[str] |
                        n_failed=job.get("n_failed", 0) + bool(res.get("read_failed")))
             job["_done"].append(doc_id)
             save_job(job)
+            stop_check(job)
             if not live:
                 time.sleep(0.12)   # replay pacing so the progress is visible; reads come from cache
 
@@ -292,10 +427,13 @@ def run_job(job_id: str, set_name: str, live: bool, user: str, reuse: set[str] |
             job.update(status="agent", agent_i=i, agent_n=n, agent_avg_s=per,
                        **({"doc_id": doc_id} if doc_id else {}))
             save_job(job)
+            stop_check(job)
 
         from ledger_room.registry import load_default
-        res = pipeline.audit(set_name, reader, cache=not live, progress=prog, registry=load_default(), operator=user,
-                             platform="auto", run_id=job["run_id"], reuse=reuse, resumed_from=resumed_from,
+        # a document is read once: the cache is keyed by the image, the prompt and the model, so a changed one is read again
+        res = pipeline.audit(set_name, reader, cache=not reread_all, progress=prog, registry=load_default(), operator=user,
+                             platform="auto", run_id=job["run_id"], reuse=reuse, reread=again, resumed_from=resumed_from,
+                             model_id=model_id if live else None,
                              on_read_error="hold", agent=agent, agent_progress=agent_prog,
                              # a replay (no model loaded) shows the agent runs stored for these documents, checked again
                              # by code; a live check without an agent model has no agent step, and says so
@@ -303,11 +441,20 @@ def run_job(job_id: str, set_name: str, live: bool, user: str, reuse: set[str] |
         job.update(status="done", summary=res["summary"], carried=carry_over_decisions(set_name, job["run_id"], res))
         save_job(job)
         oplog("run_done", user=user, run_id=job["run_id"], n_exceptions=res["summary"]["n_exceptions"])
-    except Exception as e:  # surface the error in the UI
-        job.update(status="error", error=f"{e}", trace=traceback.format_exc()[-2000:])
+    except Stopped:
+        job["status"] = "stopped"
         save_job(job)
-        oplog("run_failed", user=user, run_id=job.get("run_id"), error=f"{type(e).__name__}: {e}"[:300])
+        oplog("run_stopped", user=job["stopping"], run_id=job["run_id"], n_done=len(job["_done"]), n=job["n"])
+    except Exception as e:  # surface the error in the UI
+        x = explain(e)
+        job.update(status="error", error=x.zh, error_en=x.en, error_code=x.code, trace=traceback.format_exc()[-2000:])
+        save_job(job)
+        try:
+            oplog("run_failed", user=user, run_id=job.get("run_id"), error=f"{type(e).__name__}: {e}"[:300])
+        except pipeline.DiskError:
+            pass     # the disk is what failed; the page already says so
     finally:
+        keep_awake(False)
         with RUN_LOCK:
             if ACTIVE.get(set_name) == job_id:
                 ACTIVE.pop(set_name, None)
@@ -741,7 +888,7 @@ class H(BaseHTTPRequestHandler):
             j = JOBS.get(path.rsplit("/", 1)[-1])
             return self._json(public_job(j) if j else {"error": "no such job"}, 200 if j else 404)
         if path == "/api/status":
-            return self._json({"model_loaded": _reader is not None,
+            return self._json({"model_loaded": _reader is not None, "model_state": model_status(),
                                "model": _reader.model_id if _reader else None,
                                "device": _reader.device if _reader else None,
                                "hardware": hardware_name(),
@@ -1035,6 +1182,7 @@ class H(BaseHTTPRequestHandler):
             reuse = None
             if resume:
                 old = next((r for r in interrupted_runs(st) if r["run_id"] == resume), None) if valid_run(resume) else None
+                reread = old["reread"] if old else None
                 try:
                     reuse = set(json.loads((OUT / "runs" / resume / "job.json").read_text(encoding="utf-8"))["done"]) \
                         if old else None
@@ -1049,7 +1197,7 @@ class H(BaseHTTPRequestHandler):
                 jid = uuid.uuid4().hex[:10]
                 run_id = f"{st}-{time.strftime('%Y%m%d-%H%M%S')}-{jid[:4]}-{'live' if live else 'replay'}"
                 JOBS[jid] = {"id": jid, "set": st, "live": live, "status": "queued", "i": 0, "n": 0, "run_id": run_id,
-                             "user": s["user"], "started": time.time(), "_done": [],
+                             "user": s["user"], "started": time.time(), "_done": [], "reread": reread,
                              **({"resumed_from": resume, "n_reused": len(reuse)} if resume else {})}
                 ACTIVE[st] = jid
             if resume:      # the old folder says where its documents went
@@ -1062,9 +1210,19 @@ class H(BaseHTTPRequestHandler):
                     pass
             save_job(JOBS[jid])
             oplog("run_start", user=s["user"], inbox=st, live=live, ip=self._ip(), run_id=run_id,
-                  **({"resumed_from": resume} if resume else {}))
+                  **({"resumed_from": resume} if resume else {}), **({"reread": reread} if reread else {}))
             threading.Thread(target=run_job, args=(jid, st, live, s["user"], reuse, resume or None), daemon=True).start()
             return self._json(public_job(JOBS[jid]))
+        if path == "/api/stop":
+            job = JOBS.get(ACTIVE.get(str(body.get("set", ""))) or "")
+            if job is None or job.get("status") not in RUNNING:
+                return self._json({"error": "這個收件匣現在沒有在檢查。", "error_en": "No check is running on this inbox.",
+                                   "code": "not_running"}, 409)
+            if job["live"] and s["role"] != "admin":
+                oplog("denied", user=s["user"], path="/api/stop", ip=self._ip())
+                return self._json({"error": "only an admin can stop a live check"}, 403)
+            job["stopping"] = s["user"]      # seen after the voucher being read, or at once while the model loads
+            return self._json(public_job(job))
         return self._json({"error": "not found"}, 404)
 
 
@@ -1080,6 +1238,7 @@ def is_loopback(host: str) -> bool:
 class Server(ThreadingHTTPServer):
     """ThreadingHTTPServer that does the TLS handshake in the request thread (a slow client cannot stall accept)."""
     ssl_ctx: ssl.SSLContext | None = None
+    allow_reuse_address = os.name != "nt"   # on Windows it lets a second copy listen on the same port, unnoticed
 
     def finish_request(self, request, client_address):
         if self.ssl_ctx is None:
@@ -1093,8 +1252,40 @@ class Server(ThreadingHTTPServer):
             super().finish_request(tls, client_address)
 
 
+def is_ledger_room(tls: bool, host: str, port: int) -> bool:
+    """Is it Ledger Room that answers there? /api/me logs nothing."""
+    c = (http.client.HTTPSConnection(host, port, timeout=5, context=ssl._create_unverified_context()) if tls
+         else http.client.HTTPConnection(host, port, timeout=5))
+    try:
+        c.request("GET", "/api/me")
+        return "tz_offset_s" in json.loads(c.getresponse().read())
+    except (OSError, http.client.HTTPException, ValueError, TypeError):
+        return False
+    finally:
+        c.close()
+
+
+def preload() -> None:
+    try:
+        if get_model.has_model(get_model.find_model_dir()):
+            print("模型載入中，第一次通常要一分鐘左右。網頁可以先用。", flush=True)
+        get_reader()
+        print(f"模型載入好了（{MODEL['took_s']} 秒）。", flush=True)
+    except pipeline.UserError as e:
+        print(f"{e.zh}\n示範資料和讀過的單據還是可以看。", flush=True)
+
+
+def check_encryption() -> None:
+    enc = privacy.encryption_self_check(DATA, warn=lambda m: None)       # never blocks
+    if enc["status"] != "encrypted":
+        print(f"提醒：放資料的磁碟（{enc.get('volume')}）沒有 BitLocker 加密，或查不到。程式照常能用；放真公司的資料以前，先把加密打開。",
+              flush=True)
+    oplog("encryption_check", status=enc["status"], volume=enc.get("volume"), method=enc.get("method"))
+
+
 def main():
     global OPLOG
+    sys.stdout.reconfigure(errors="replace")        # output redirected to a file may be in a code page without Chinese
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8780)
@@ -1108,7 +1299,11 @@ def main():
     ap.add_argument("--not-strict", action="store_true",
                     help="accept a value on one source (development only); the app checks strictly by default")
     ap.add_argument("--all-inboxes", action="store_true",
-                    help="list every inbox under data/ (development); by default only those in web/inboxes.json")
+                    help="list every inbox under data/ (development), also private_* and the evaluation sets that are "
+                         "left out by default")
+    ap.add_argument("--open", action="store_true", help="open the page in the browser (啟動.bat)")
+    ap.add_argument("--no-preload", action="store_true",
+                    help="do not load the model at start-up; the first check that needs it does (tests)")
     ap.add_argument("--behind-tls-proxy", action="store_true",
                     help="plain HTTP here, but only an HTTPS reverse proxy reaches this port; marks the cookie Secure")
     a = ap.parse_args()
@@ -1143,20 +1338,46 @@ def main():
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(a.cert, a.key)
+    host = "127.0.0.1" if a.host in ("0.0.0.0", "::") else a.host
+    url = f"{'https' if CFG['tls'] else 'http'}://{host}:{a.port}"
+    try:
+        srv = Server((a.host, a.port), H)      # before the operation log is opened: a second start must not write to it
+    except OSError as e:
+        if e.errno not in (errno.EADDRINUSE, errno.EACCES):
+            raise
+        if not is_ledger_room(CFG["tls"], host, a.port):
+            sys.exit(f"連接埠 {a.port} 被別的程式佔用，Ledger Room 開不起來。關掉那個程式，或換一個號碼：啟動.bat --port {a.port + 10}")
+        print(f"Ledger Room 已經開著了，直接幫你打開網頁：{url}", flush=True)
+        webbrowser.open(url)
+        return
+    srv.ssl_ctx = ctx
+    CFG["port"] = srv.server_address[1]
     OPLOG = AuditLog(OUT / "oplog.jsonl", append=True)
     oplog("server_start", host=a.host, port=a.port, mode="single local user" if CFG["local"] else
           f"{len(CFG['users'])} accounts", key_file=str(keys.audit_key_path()), strict=pipeline.STRICT)
-    enc = privacy.encryption_self_check(DATA)       # warns on stderr when not encrypted; never blocks
-    oplog("encryption_check", status=enc["status"], volume=enc.get("volume"), method=enc.get("method"))
-    srv = Server((a.host, a.port), H)
-    srv.ssl_ctx = ctx
-    CFG["port"] = srv.server_address[1]
+    threading.Thread(target=check_encryption, daemon=True).start()     # asks Windows, which can take seconds
+    boxes = inboxes()
+    real = [b["set"] for b in boxes if not b["synthetic"]]
     mode = ("single local user, no login (no accounts yet)" if CFG["local"]
             else f"login required, {len(CFG['users'])} account(s)")
-    scheme = "https" if CFG["tls"] else "http"
-    print(f"Ledger Room on {scheme}://{a.host}:{CFG['port']}  [{mode}]  (synthetic data; no outbound network calls)")
-    srv.serve_forever()
+    print(f"Ledger Room on {url}  [{mode}]  ({'real data: ' + ', '.join(real) if real else 'synthetic sample data only'}; "
+          "no outbound network calls)")
+    print("Ledger Room 開好了。這個視窗不要關，關掉程式就停了。\n"
+          + (f"真實資料的收件匣：{'、'.join(real)}" if real else "目前只有示範資料。"), flush=True)
+    for p in (p for b in boxes for p in b["problems"]):
+        print(f"要修正：{p['zh']}", flush=True)
+    if not a.no_preload:
+        threading.Thread(target=preload, daemon=True).start()
+    if a.open:
+        webbrowser.open(url)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:       # Ctrl+C in its window
+        print("Ledger Room 關掉了。")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except pipeline.UserError as e:
+        sys.exit(e.zh)

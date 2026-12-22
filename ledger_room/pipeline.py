@@ -464,12 +464,35 @@ def read_failed(reason: str, detail: str, sha: str | None = None) -> dict:
             "timing": {}, "image_size": None, "ocr_lines": [], "sha256": sha, "cached": False}
 
 
+def _read_json(p: Path) -> dict | None:
+    """A cached read, or None when there is none or a power cut left it damaged (the document is then read again)."""
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def unread(docs: list[dict], model_id: str) -> list[str]:
+    """Doc ids without a cached read by this model: the ones a check needs the model for."""
+    out = []
+    for d in docs:
+        try:
+            cp = OUT / "cache" / f"{cache_key(sha256_file(d['path']), model_id)}.json"
+        except OSError:
+            cp = None
+        if cp is None or _read_json(cp) is None:
+            out.append(d["doc_id"])
+    return out
+
+
 def read_docs(docs: list[dict], reader=None, *, cache=True, progress=None, model_id: str | None = None,
-              reuse: set[str] | None = None, on_error: str = "raise") -> dict[str, dict]:
+              reuse: set[str] | None = None, reread: set[str] | None = None, on_error: str = "raise") -> dict[str, dict]:
     """reuse: doc ids whose cached read may be used even when cache is False (resuming an interrupted check: the
-    documents it had already read are not read again). on_error="hold" (the web app): with a reader loaded, one
-    document that cannot be read (a damaged image, a reader error) becomes read_failed() and the batch goes on;
-    the default "raise" lets a caller with its own retry (eval/bench_concurrency.py) see the error."""
+    documents it had already read are not read again). reread: doc ids read again even though cache is True.
+    on_error="hold" (the web app): with a reader loaded, one document that cannot be read (a damaged image, a reader
+    error) becomes read_failed() and the batch goes on; the default "raise" lets a caller with its own retry
+    (eval/bench_concurrency.py) see the error. A read that cannot be saved (DiskError) always stops the batch: every
+    document after it would fail the same way, and none of them is unreadable."""
     cdir = OUT / "cache"
     cdir.mkdir(parents=True, exist_ok=True)
     out = {}
@@ -487,15 +510,15 @@ def read_docs(docs: list[dict], reader=None, *, cache=True, progress=None, model
         mid = reader.model_id if reader else (model_id or "Qwen3.5-2B-int4-ov")
         cp = cdir / f"{cache_key(sha, mid)}.json"
         rp = cdir / f"{cache_key(sha, mid, raw=True)}.json"
-        use_cache = cache or (reuse is not None and d["doc_id"] in reuse)
-        if use_cache and cp.exists():
-            res = json.loads(cp.read_text(encoding="utf-8"))
+        use_cache = (cache or d["doc_id"] in (reuse or ())) and d["doc_id"] not in (reread or ())
+        res = _read_json(cp) if use_cache else None
+        if res is not None:
             res["cached"] = True
         else:
             if reader is None:
                 raise RuntimeError(f"no cached read for {d['doc_id']} and no reader loaded")
             try:
-                raw = json.loads(rp.read_text(encoding="utf-8")) if (use_cache and rp.exists()) else None
+                raw = _read_json(rp) if use_cache else None
                 raw_cached = raw is not None
                 if raw is None:
                     raw = reader.read_raw(d["path"])
@@ -547,8 +570,8 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
           registry=None, operator: str | None = None, model_id: str | None = None, read_fn=None,
           platform_invoices: set[str] | dict[str, set[str]] | None = None,
           platform_void: set[str] | dict[str, set[str]] | None = None, platform: str | None = None,
-          reuse: set[str] | None = None, resumed_from: str | None = None, on_read_error: str = "raise",
-          agent=None, agent_replay: bool = False, agent_progress=None) -> dict:
+          reuse: set[str] | None = None, reread: set[str] | None = None, resumed_from: str | None = None,
+          on_read_error: str = "raise", agent=None, agent_replay: bool = False, agent_progress=None) -> dict:
     """registry: optional business-registration lookup (registry.py); the evaluation never passes one.
     read_fn: replaces read_docs (same signature), e.g. tiered.TieredReader.read_docs for the two-card mode.
     platform_invoices: invoice numbers already in the e-invoice platform download for this period (one set, or
@@ -557,6 +580,7 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
     platform="auto": load both from data/platform/<client UBN>/ for each client's own period (the web app does this;
     the evaluation does not, so its scores are unchanged). Explicit platform_invoices / platform_void win.
     reuse / resumed_from: resuming an interrupted check (the web app): the documents it had read come from the cache.
+    reread: documents read again even when a cached read exists (read_docs).
     agent: an agent.Agent (the 27B with tools) that looks at the held documents; code checks what it proposes and a
     document whose reasons all go away is "agent-verified" (agent.py). agent_replay: without a loaded agent, use the
     agent runs stored for these documents (cache) and check them again. Neither: no agent step, and the result says so."""
@@ -584,7 +608,7 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
             **({"resumed_from": resumed_from, "reused_reads": len(reuse or ())} if resumed_from else {}))
     t0 = time.time()
     reads = (read_fn or read_docs)(docs, reader, cache=cache, progress=progress, model_id=model_id,
-                                   **({"reuse": reuse} if reuse else {}),
+                                   **({"reuse": reuse} if reuse else {}), **({"reread": reread} if reread else {}),
                                    **({"on_error": on_read_error} if read_fn is None else {}))
     # a read_fn may mark a document it could not read at all ({"read_failed": {"reason", "detail"}}, e.g. the
     # reader process died on it twice): no rules run on it, it goes to a person as READ_REVIEW with that reason
