@@ -131,13 +131,13 @@ kbd + kbd { margin-left: 3px; }
 .lede b { color: var(--text); font-weight: 600; }
 .titlerow p { color: var(--muted); margin-top: 4px; font-size: 14px; }
 .titlerow p b { color: var(--text); font-weight: 600; }
-.errraw pre { max-height: 96px; margin-top: 4px; padding: 8px 12px; overflow: auto; white-space: pre-wrap; background: var(--raised); border-radius: var(--r-ctl); color: var(--text-2); }
 /* above the strip: files nobody can read, a setting to fix, the model; what is wrong first, then what to do */
 .notes { flex: none; display: flex; flex-direction: column; gap: 8px; }
 .notes:empty { display: none; }
 .note { padding: 8px var(--pad); font-size: var(--fs-meta); color: var(--text-2); }
 .note .nh { display: flex; align-items: center; gap: 8px; min-height: 30px; }
 .note .nh > .ic { color: var(--amber); }
+.note .nh.soft > .ic { color: var(--muted); }
 .note b { color: var(--text); font-weight: 600; }
 .note .nh b { font-size: var(--fs-body); }
 .note ul { list-style: none; max-height: 36vh; overflow: auto; }
@@ -527,6 +527,8 @@ dialog::backdrop { background: rgba(15, 20, 30, .32); }
 .gdlist .num { text-align: right; min-width: 84px; }
 .gdpick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .gdpick label { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-ctl); cursor: pointer; }
+.gdpick.one { grid-template-columns: 1fr; margin: 4px 0; }
+.gdpick.one label { grid-template-columns: auto 1fr; }
 .gdpick label:hover { background: var(--hover); }
 .gdpick label:has(input:checked) { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
 .gdpick input { accent-color: var(--text); }

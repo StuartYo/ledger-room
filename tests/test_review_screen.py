@@ -230,13 +230,6 @@ def test_receipt_lines_that_are_not_goods_and_simplified_characters_stay_off_the
     assert r == ["影印紙A4一箱", "現金袋"]
 
 
-def test_why_a_check_stopped_is_one_of_three_and_a_server_code_wins():
-    r = run("""const k = page("runErrKind");
-      return [k({ error: "clEnqueueNDRangeKernel, error code: -5 CL_OUT_OF_RESOURCES" }), k({ error: 'Could not open the file: "x/openvino_language_model.xml"' }),
-        k({ error: "division by zero" }), k({ error: "x", error_code: "no_model" }), k({ error: "bad_alloc", error_code: "not_known_here" })];""")
-    assert r == ["memory", "no_model", "other", "no_model", "memory"]
-
-
 def test_every_text_the_page_asks_for_exists_in_both_languages():
     r = run("""const I = page("I18N"), ph = (s) => [...s.matchAll(/\\{(\\w+)\\}/g)].map((m) => m[1]).sort().join();
       return { zh: Object.keys(I.zh), en: Object.keys(I.en), differ: Object.keys(I.zh).filter((k) => ph(I.zh[k]) !== ph(I.en[k] ?? "")) };""")
@@ -266,7 +259,7 @@ def test_english_after_the_number_one():
               page("t")("confirmRunBody", { n: 1, m: 1 })];""")
     assert r[:3] == ["1 needs your decision", "21 need your decision", "Decide 1 voucher"]
     assert r[3].startswith("1 still needs your decision.")
-    assert r[4].startswith("This reads <b>1</b> voucher (1 client).")
+    assert r[4].startswith("This checks <b>1</b> voucher (1 client).")
 
 
 def test_an_amount_that_was_not_read_is_not_taken_for_zero():

@@ -31,18 +31,15 @@ const I18N = {
     noneReadTitle: "還沒有讀得到的單據", noneReadSub: "先處理下面的檔案，再重新整理這一頁。",
     openFolder: "打開發票資料夾", openFolderDone: "資料夾打開了。檔案放好以後，重新整理這一頁。",
     noRunTitle: "這一期還沒檢查", noRunSub: "按「檢查這一期」，程式會讀完每一張單據，再照稅法規則檢查一遍。",
-    newDocsTitle: "有 {n} 張新單據還沒檢查", newDocsSub: "重新檢查這一期，新單據才會算進去。",
+    newDocsTitle: "有 {n} 張新單據還沒檢查", newDocsSub: "重新檢查這一期，新單據才會算進去。讀過的不會再讀一次。",
     allDoneTitle: "都決定好了", allDoneSub: "可以匯出這一期的申報檔了。",
     exportedTitle: "這一期的申報檔已經匯出", exportedSub: "{who}・{when}。之後有改決定，再匯出一次就好。",
     doneMust: "讀完了，{n} 張一定要你決定", doneLook: "讀完了，{n} 張建議看一下", doneZero: "讀完了，沒有要你決定的",
-    // why a check stopped: err_<kind>, picked by runErrKind(); a code the server sends (job.error_code) wins over the text
+
     errTitle: "這次檢查沒有跑完",
-    err_memory: "這台電腦的記憶體不夠。請關掉其他程式，再試一次。",
-    err_no_model: "這台電腦上找不到讀單據的模型。請找幫你安裝的人把模型裝好，再試一次。",
-    err_other: "程式中途出錯了。請再試一次；還是不行，就把下面的訊息傳給幫你安裝的人。",
-    errKept: "已讀完的 {d} 張不會不見。", errRaw: "給工程師看的訊息",
+
     intTitle: "上次檢查在第 {i} / {n} 張停了", intSub: "可能是電腦重開或程式關掉了。已讀完的 {d} 張不會不見。",
-    resume: "從第 {k} 張接著讀", restart: "全部重新檢查",
+
     runBtn: "檢查這一期", recheck: "重新檢查",
     startReview: "開始決定", exportBtn: "匯出申報檔",
     onlyAdmin: "只有管理員可以開始檢查",
@@ -71,13 +68,13 @@ const I18N = {
 
     // the model on this computer (/api/status model_state), stopping and reading again
     mdlLoading: "模型載入中，已經過 {s} 秒。第一次通常要 1 分鐘左右，示範資料和讀過的單據現在就能看。",
-    mdlReady: "模型可以用了", mdlNotLoaded: "第一次檢查時才載入模型",
+
     mdlNone: "這台電腦還沒有模型，新的單據讀不了。示範資料和讀過的單據照常能看。", mdlFailed: "模型沒有載入成功",
     stopBtn: "停止", stopping: "正在停，手上這張讀完就停…",
     stopTitle: "停在第 {i} / {n} 張", stopSub: "讀完的 {d} 張都留著，接著讀不用重來。",
     errResumeSub: "讀完的 {d} 張都留著。原因：{e}", resumeBtn: "接著讀",
     progToRead: "要讀 {r} 張，其他 {c} 張用上次讀到的內容", progNoneToRead: "{n} 張都讀過了，直接照規則檢查",
-    rereadAll: "全部重新讀", rereadAllTip: "每一張都再讀一次，不用上次讀到的內容。每張約 {s} 秒。",
+    rereadAll: "全部重新讀", rereadAllTip: "每一張都再讀一次，不用上次讀到的內容。",
     rereadOne: "重新讀這張", rereadOneTip: "只有這張再讀一次，其他的用上次讀到的內容。",
     boxBadTitle: "這個收件匣的設定要先修正", boxBadSub: "修好存檔後，重新整理這一頁。其他收件匣不受影響。",
 
@@ -186,7 +183,7 @@ const I18N = {
     v_ok: "沒有人改過紀錄（{n} 筆）", v_nokey: "沒有發現改動（{n} 筆），但這台電腦找不到操作金鑰，沒辦法完全確定",
 
     // dialogs
-    confirmRunTitle: "檢查這一期", confirmRunBody: "要讀 <b>{n}</b> 張單據（{m} 家客戶）。",
+    confirmRunTitle: "檢查這一期", confirmRunBody: "要檢查 <b>{n}</b> 張單據（{m} 家客戶）。讀過的不會再讀一次。",
     confirmRunEta: "大約 {min} 分鐘（每張約 {s} 秒）。", confirmRunLeave: "可以關掉這一頁，回來會自動接上。但不要關掉黑色視窗。",
     start: "開始檢查", cancel: "取消", close: "關閉",
     confirmExpTitle: "匯出這一期的申報檔",
@@ -290,17 +287,14 @@ const I18N = {
     noneReadTitle: "No voucher can be read yet", noneReadSub: "Fix the files below first, then reload this page.",
     openFolder: "Open the voucher folder", openFolderDone: "The folder is open. Once the files are in it, reload this page.",
     noRunTitle: "This period has not been checked", noRunSub: "Press “Check this period”: the app reads every voucher, then checks them against the tax rules.",
-    newDocsTitle: "New vouchers not checked yet: {n}", newDocsSub: "Check this period again to include them.",
+    newDocsTitle: "New vouchers not checked yet: {n}", newDocsSub: "Check this period again to include them. Vouchers already read are not read again.",
     allDoneTitle: "Everything is decided", allDoneSub: "You can export this period's tax file.",
     exportedTitle: "This period's tax file is exported", exportedSub: "{who} · {when}. If you change a decision, export again.",
     doneMust: "All read. {n} need your decision", doneLook: "All read. {n} are worth a look", doneZero: "All read. Nothing needs your decision",
     errTitle: "This check did not finish",
-    err_memory: "This computer ran out of memory. Close other programs and try again.",
-    err_no_model: "The model that reads the vouchers is not on this computer. Ask whoever installed the app to add it, then try again.",
-    err_other: "Something went wrong in the app. Try again; if it happens again, send the message below to whoever installed the app.",
-    errKept: "Vouchers already read are kept: {d}.", errRaw: "Message for the engineer",
+
     intTitle: "The last check stopped at voucher {i} of {n}", intSub: "The computer restarted or the app was closed. Vouchers already read are kept: {d}.",
-    resume: "Continue from voucher {k}", restart: "Check everything again",
+
     runBtn: "Check this period", recheck: "Check again",
     startReview: "Start deciding", exportBtn: "Export the tax file",
     onlyAdmin: "Only an admin can start a check",
@@ -327,13 +321,13 @@ const I18N = {
     progLeave: "You can close this page; it picks up again when you come back.",
 
     mdlLoading: "Loading the model, {s} s so far. The first time usually takes about a minute; the sample data and the vouchers already read can be opened now.",
-    mdlReady: "The model is ready", mdlNotLoaded: "The model loads with the first check",
+
     mdlNone: "This computer does not have the model yet, so new vouchers cannot be read. The sample data and the vouchers already read still open.", mdlFailed: "The model did not load",
     stopBtn: "Stop", stopping: "Stopping after this voucher…",
     stopTitle: "Stopped at {i} of {n}", stopSub: "The {d} vouchers already read are kept; continuing does not read them again.",
     errResumeSub: "The {d} vouchers already read are kept. Reason: {e}", resumeBtn: "Continue",
     progToRead: "{r} to read, {c} reused from the last reading", progNoneToRead: "All {n} already read; checking them against the rules",
-    rereadAll: "Read all again", rereadAllTip: "Reads every voucher again instead of using the last reading. About {s} s each.",
+    rereadAll: "Read all again", rereadAllTip: "Reads every voucher again instead of using the last reading.",
     rereadOne: "Read this one again", rereadOneTip: "Reads only this voucher again; the others keep their last reading.",
     boxBadTitle: "This inbox needs a fix first", boxBadSub: "Save the file, then reload this page. The other inboxes are not affected.",
 
@@ -432,7 +426,7 @@ const I18N = {
     v_tail: "Entries are missing from the end of the log; they may have been deleted", v_unsigned: "Nobody has changed the log ({n} entries). This check is from before the log was signed.",
     v_ok: "Nobody has changed the log ({n} entries)", v_nokey: "No changes found ({n} entries), but the operator key is not on this computer, so this is not certain",
 
-    confirmRunTitle: "Check this period", confirmRunBody: "This reads <b>{n}</b> vouchers ({m} clients).",
+    confirmRunTitle: "Check this period", confirmRunBody: "This checks <b>{n}</b> vouchers ({m} clients). Vouchers already read are not read again.",
     confirmRunEta: "About {min} min (about {s} s each).", confirmRunLeave: "You can close this page; it picks up again when you come back. But do not close the black window.",
     start: "Start the check", cancel: "Cancel", close: "Close",
     confirmExpTitle: "Export this period's tax file",
@@ -685,10 +679,6 @@ const needsPaper = (e) => PAPER_FIRST.has(e.rule_id) || unsureDup(e) || periodLa
 // a date after the filing period goes to the next one; an earlier date can still be claimed now (Art. 29)
 const suggestFor = (exs) => (exs.some(needsPaper) ? null
   : exs[0].rule_id === "PERIOD_MISMATCH" && exs[0].severity !== "warning" ? "defer" : SUGGEST[exs[0].rule_id] || "confirm");
-
-// Why a check stopped: the server's error_code when it sends one there is a text for (err_<code>), else the exception text.
-const RUN_ERRORS = [["memory", /OUT_OF_|bad_alloc|MemoryError|out of memory|allocat/i], ["no_model", /openvino_\w+\.xml|model.*(not found|no such file)/i]];
-const runErrKind = (job) => (I18N.en["err_" + job.error_code] ? job.error_code : (RUN_ERRORS.find(([, re]) => re.test(job.error || "")) || ["other"])[0]);
 
 // ---- what was read, for the eye only: result.json and the export keep the reader's own text ----
 // Simplified characters the reader writes, as Traditional: GB2312 level 1 characters that Big5 does not have, so no

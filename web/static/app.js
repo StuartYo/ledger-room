@@ -276,8 +276,9 @@ function maskBlock() {
 function bindPop(p) { $$("[data-unmask]", p).forEach((b) => (b.onclick = toggleUnmask)); }
 function modelLine() {
   const s = S.status;
-  if (!s) return t("modelLoading");
-  return (s.model_loaded ? t("modelOn", { m: s.model, d: s.device }) : t("modelLater")) + (s.strict ? ` · ${t("strict")}` : "");
+  const at = s?.model_state?.state;
+  if (!s || at === "loading") return t("modelLoading");
+  return (s.model_loaded ? t("modelOn", { m: s.model, d: s.device }) : t({ no_model: "mdlNone", failed: "mdlFailed" }[at] || "modelLater")) + (s.strict ? ` · ${t("strict")}` : "");
 }
 // the review agent on this machine (server agent_status): on, or waiting for the first check; nothing where it is not installed
 function agentLine() {
@@ -368,9 +369,16 @@ function renderInboxSelect(value) {
   sel.innerHTML = S.boxes.map((b) => `<option value="${esc(b.set)}">${esc(b.name?.[S.lang] || b.set)}</option>`).join("");
   if (value) sel.value = value;
 }
+// the model loads while the page is open: ask again until it is there, so the note about it goes away by itself
 async function status() {
+  clearTimeout(status.t);
+  const was = S.status?.model_state?.state;
   try { S.status = await j("api/status"); } catch (e) { S.status = null; }
   renderStatus();
+  if (guessBooth()) return;
+  const now = S.status?.model_state?.state;
+  if (S.inbox && S.screen === "queue") now === was ? renderModel() : renderOverview();
+  if (now === "loading" || now === "no_model") status.t = setTimeout(status, now === "loading" ? 1000 : 10000);
 }
 // "Intel(R) Arc(TM) Pro B70 Graphics (dGPU)" -> "Arc Pro B70"
 const hwShort = (s) => String(s || "").replace(/\((R|TM|C)\)/gi, "").replace(/\(.*?\)/g, "").replace(/^Intel\s+/i, "").replace(/\s+Graphics\b/i, "").replace(/\s+/g, " ").trim();
@@ -654,14 +662,14 @@ function btn(id, label, cls = "", extra = "", ic = "", k = "") {
 }
 // why no check can start here now, as the button's attributes; empty when one can
 function noRun() {
-  const why = !isAdmin() ? "onlyAdmin" : S.inbox.problems?.length ? "boxBadTitle" : "";
+  const why = !isAdmin() ? "onlyAdmin" : S.inbox.problems?.length ? "boxBadTitle" : S.status?.model_state?.state === "no_model" ? "mdlNone" : "";
   return why ? `disabled title="${esc(t(why))}"` : "";
 }
 
 // above the strip: what keeps a voucher out of the check, and what to do about it
+const note = (head, more, body) => `<div class="card note"><div class="nh">${icon("alert")}<b>${esc(head)}</b><span class="sp"></span>${more}</div>${body}</div>`;
 function renderNotes() {
   const el = $("#ovNotes"), bad = S.inbox.problems || [], list = S.inbox.unread || [];
-  const note = (head, more, body) => `<div class="card note"><div class="nh">${icon("alert")}<b>${esc(head)}</b><span class="sp"></span>${more}</div>${body}</div>`;
   let html = bad.length ? note(t("boxBadTitle"), "", `<ul>${bad.map((p) => `<li>${esc(S.lang === "en" ? p.en : p.zh)}</li>`).join("")}</ul><p>${esc(t("boxBadSub"))}</p>`) : "";
   // open until the check has run; after it, the files it holds are in the queue and one line is enough
   const open = S.unreadOpen ?? (!S.run || newDocs() > 0), shown = !open ? [] : S.unreadAll ? list : list.slice(0, 5), rest = list.length - shown.length;
@@ -670,11 +678,20 @@ function renderNotes() {
       open ? `<ul class="unread">${shown.map((u) => `<li><span class="mono">${esc(u.file)}</span><span><b>${esc(t("unreadWhy_" + u.reason))}</b>${S.lang === "zh" ? "。" : ". "}${esc(t("unreadFix_" + u.reason))} <span class="muted">${esc(t(u.doc_id ? "unreadHeld" : "unreadLost"))}</span></span></li>`).join("")}</ul>
         ${rest ? `<button class="linkbtn" id="unreadAll">${esc(t("unreadMore", { n: rest }))}</button>` : ""}` : "");
   }
-  el.innerHTML = html;
+  renderModel();
+  if (html === renderNotes.html) return;                // as with Stop: a button replaced under the mouse loses the click
+  renderNotes.html = el.innerHTML = html;
   $("#unreadOpen") && ($("#unreadOpen").onclick = () => { S.unreadOpen = !open; renderNotes(); });
   $("#unreadAll") && ($("#unreadAll").onclick = () => { S.unreadAll = true; renderNotes(); });
   wireFolder("#openFolder2");
 }
+function renderModel() {
+  const M = S.status?.model_state, at = !S.job && canCheck() ? M?.state : null;
+  $("#ovModel").innerHTML = at === "loading" ? `<div class="card note"><div class="nh soft">${icon("clock")}<span>${esc(t("mdlLoading", { s: Math.round(M.elapsed_s) }))}</span></div></div>`
+    : at === "no_model" || at === "failed" ? note(t(at === "failed" ? "mdlFailed" : "mdlNone"), "", `<p>${esc(said(M))}</p>`) : "";
+}
+// a check starts, stops and loads the model for real: not in demo mode, not at the show table
+const canCheck = () => !S.demo && !guessBooth();
 // the inbox's folder in the file explorer: only for the person sitting at this computer (server.can_open_folder)
 const folderBtn = (id, cls = "") => (S.me?.open_folder ? btn(id, t("openFolder"), "ghost " + cls, "", "folder") : "");
 function wireFolder(id) {
@@ -691,20 +708,28 @@ function renderOverview() {
   if (S.job) {
     // after the reading, the agent takes the held vouchers: its own counter and bar, not "50 of 50" standing still
     const j0 = S.job, ag = j0.status === "agent", gi = ag ? j0.agent_i || 0 : j0.i, gn = ag ? j0.agent_n || 0 : j0.n;
-    const per = ag ? j0.agent_avg_s : j0.avg_s || j0.last_s, left = gn ? gn - gi : 0;
+    // a voucher already read takes no time: at most the ones to read are still to come
+    const toRead = j0.n_to_read, per = ag ? j0.agent_avg_s : j0.avg_s || j0.last_s, left = gn ? Math.min(gn - gi, ag ? gn : toRead ?? gn) : 0;
     const eta = per && left ? (left * per < 60 ? t("progEtaS") : t("progEta", { m: Math.ceil((left * per) / 60) })) : "";
     const main = j0.status === "loading model" ? t("loadingModel") : j0.status === "queued" ? t("queued")
       : ag ? t("progAgent", { i: Math.min(gi + 1, gn), n: gn }) : t("progMain", { i: j0.i, n: j0.n });
-    const bits = [ag ? t("progAgentRead", { n: j0.n }) : "", eta, per ? t("progPer", { s: Math.round(per * 10) / 10 }) : "",
-      !ag && j0.n_failed ? t("progFail", { n: j0.n_failed }) : "", !ag && j0.cached ? t("progCached") : ""].filter(Boolean);
+    const reuse = ag || toRead == null || toRead === j0.n ? "" : toRead ? t("progToRead", { r: toRead, c: j0.n - toRead }) : t("progNoneToRead", { n: j0.n });
+    const bits = [ag ? t("progAgentRead", { n: j0.n }) : "", reuse, eta, per ? t("progPer", { s: Math.round(per * 10) / 10 }) : "",
+      !ag && j0.n_failed ? t("progFail", { n: j0.n_failed }) : "", !ag && !reuse && j0.cached ? t("progCached") : ""].filter(Boolean);
     const d = S.inbox.docs.find((x) => x.doc_id === j0.doc_id);
     const idle = ["loading model", "queued"].includes(j0.status);      // nothing to count yet: the bar only says it is alive
     $("#ovTitle").textContent = t("progTitle");
     $("#ovSub").textContent = t("progLeave");
-    $("#ovBtns").innerHTML = "";
+    // drawn again only when it changes: this runs twice a second, and a button replaced under the mouse loses the click
+    const box = $("#ovBtns"), key = [j0.id, !!j0.stopping, S.lang].join();
+    if (box.dataset.k !== key) {
+      box.dataset.k = key;
+      box.innerHTML = !canCheck() ? "" : j0.stopping ? `<span class="muted">${esc(t("stopping"))}</span>` : btn("stopBtn", t("stopBtn"), "ghost", isAdmin() || !j0.live ? "" : "disabled", "x");
+      $("#stopBtn") && ($("#stopBtn").onclick = stopRun);
+    }
     $("#periodCard").hidden = false;     // a period's first check has no strip yet, and the card starts hidden
     $("#periodCard").innerHTML = `<div class="progress">${d ? `<img src="${esc(picUrl("img", d.image))}" alt="">` : `<div class="thumbph">${icon("scan", 20)}</div>`}
-      <div class="grow"><div class="prog-main">${esc(main)}</div><div class="muted">${esc(idle ? t("keepWindow") : bits.join(" · "))}</div>
+      <div class="grow"><div class="prog-main">${esc(main)}</div><div class="muted">${esc(idle ? (j0.model_elapsed_s != null ? t("mdlLoading", { s: Math.round(j0.model_elapsed_s) }) + gap() : "") + t("keepWindow") : bits.join(" · "))}</div>
       <div class="pbar${idle ? " idle" : ""}"><span${idle ? "" : ` style="width:${gn ? (100 * gi) / gn : 2}%"`}></span></div></div></div>`;
     return;
   }
@@ -712,16 +737,20 @@ function renderOverview() {
   const runB = (label, cls = "primary") => btn("runBtn", label, cls, noRun(), "play");
   const recheckB = btn("runBtn", t("recheck"), "ghost", noRun(), "refresh");
   const expB = (cls, ic = "download") => btn("exportBtn", t("exportBtn"), cls, "", ic);
-  const goOn = () => btn("resumeBtn", t("resume", { k: intr.n_done + 1 }), "primary", noRun(), "play") + btn("runBtn", t("restart"), "ghost", noRun());
+  const goOn = () => btn("resumeBtn", t("resumeBtn"), "primary", noRun(), "play") + recheckB;
+  // the check that just failed, or one that failed while this page was closed
+  const bad = S.jobEnd?.status === "error" ? S.jobEnd : intr?.status === "error" ? intr : null;
   if (S.inbox.problems?.length && !S.run) { head = t("noRunTitle"); btns = runB(t("runBtn")); }
   else if (!st.s1 && S.inbox.unread?.length) { head = t("noneReadTitle"); sub = t("noneReadSub"); }
   else if (!st.s1) { head = t("emptyTitle"); sub = t("emptyInbox", { set: esc(S.set) }); btns = folderBtn("openFolder"); }
-  else if (S.jobEnd?.status === "error") {
+  else if (bad) {
     head = t("errTitle");
-    sub = t("err_" + runErrKind(S.jobEnd)) + (intr ? gap() + t("errKept", { d: intr.n_done }) : "")
-      + (S.jobEnd.error ? `<details class="errraw"><summary>${t("errRaw")}${icon("chevronDown", 14)}</summary><pre class="mono">${esc(S.jobEnd.error)}</pre></details>` : "");
+    sub = esc(intr ? t("errResumeSub", { d: intr.n_done, e: said(bad) }) : said(bad));
     btns = intr ? goOn() : runB(t("runBtn"));
-  } else if (intr) { head = t("intTitle", { i: intr.i, n: intr.n }); sub = t("intSub", { d: intr.n_done }); btns = goOn(); }
+  } else if (intr) {
+    const by = intr.status === "stopped" ? "stop" : "int";
+    head = t(by + "Title", { i: intr.i, n: intr.n }); sub = t(by + "Sub", { d: intr.n_done }); btns = goOn();
+  }
   else if (!S.run) { head = t("noRunTitle"); sub = t("noRunSub"); btns = runB(t("runBtn")); }
   else if (newDocs()) { head = t("newDocsTitle", { n: newDocs() }); sub = t("newDocsSub"); btns = runB(t("recheck")); }
   else if (undecided().length) {
@@ -738,7 +767,7 @@ function renderOverview() {
   if (S.jobEnd?.carried) sub += gap() + t("carried", { n: S.jobEnd.carried });
   $("#ovTitle").textContent = head;
   $("#ovSub").innerHTML = sub;
-  $("#ovBtns").innerHTML = btns;
+  $("#ovBtns").innerHTML = btns; $("#ovBtns").dataset.k = "";
   $("#runBtn") && ($("#runBtn").onclick = () => confirmRun());
   $("#resumeBtn") && ($("#resumeBtn").onclick = () => startRun({ resume: intr.run_id }));
   wireFolder("#openFolder");
@@ -1139,7 +1168,10 @@ function renderReview() {
     return `<tr class="${top.has(x) ? "key" : ""}${o ? " corrected" : ""}"><td>${esc(t("f_" + x))}</td><td>${cell}</td></tr>`;
   }).join("") : `<tr><td class="muted">${esc(t(d.platform ? "einvFields" : "notRead"))}</td></tr>`;
   $("#viewFields").innerHTML = rows;
-  $("#editHint").textContent = d.fields && !d.platform && !S.demo ? t("editHint") : "";
+  const again = !d.platform && !S.job && S.run && canCheck() && !noRun() && S.inbox.docs.some((x) => x.doc_id === docId);
+  $("#editHint").innerHTML = (d.fields && !d.platform && !S.demo ? `<span>${esc(t("editHint"))}</span>` : "")
+    + (again ? `<button class="linkbtn" id="rereadBtn" title="${esc(t("rereadOneTip"))}">${esc(t("rereadOne"))}</button>` : "");
+  if (again) $("#rereadBtn").onclick = () => { closeReview(); go("queue"); S.back = docId; startRun({ live: true, reread: docId }); };
   $$("#viewFields [data-edit]").forEach((b) => (b.onclick = () => startEdit(b.dataset.edit)));
   $$("#viewFields [data-revert]").forEach((b) => (b.onclick = () => photoReady() && saveField(b.dataset.revert, null, true)));
   const fe = $("#viewFields form.fedit");
@@ -1665,12 +1697,24 @@ function ask(title, html, okLabel, setup, cancelLabel) {
 }
 async function confirmRun() {
   if (S.demo) { toast(t("demoNoRun")); return; }
-  const n = S.inbox.docs.length;
+  await loadFiles();                                    // files may have been added since the page was opened
+  if (S.inbox.problems?.length) return;
+  const n = S.inbox.docs.length, more = newDocs();
   const per = S.run?.summary?.mean_read_s && S.runId?.endsWith("-live") ? S.run.summary.mean_read_s : null;
-  const html = `<p>${t("confirmRunBody", { n, m: S.inbox.clients.length })}</p>` +
-    (per ? `<p>${t("confirmRunEta", { min: Math.max(1, Math.ceil((n * per) / 60)), s: per })}</p>` : "") +
+  const eta = (k) => (per && k ? t("confirmRunEta", { min: Math.max(1, Math.ceil((k * per) / 60)), s: per }) : "");
+  const html = `<p>${t("confirmRunBody", { n, m: S.inbox.clients.length })}</p>` + (eta(more) ? `<p>${t("newDocsTitle", { n: more })}${S.lang === "zh" ? "，" : ": "}${eta(more)}</p>` : "") +
+    (S.run || S.interrupted[0] ? `<div class="gdpick one"><label><input type="checkbox" id="rereadAll"><span><b>${esc(t("rereadAll"))}</b><small>${esc(t("rereadAllTip") + gap() + eta(n))}</small></span></label></div>` : "") +
     `<p class="muted">${t("confirmRunLeave")}</p>`;
-  if (await ask(t("confirmRunTitle"), html, t("start"))) startRun({ live: true });
+  if (!(await ask(t("confirmRunTitle"), html, t("start")))) return;
+  startRun({ live: true, ...(html.includes('id="rereadAll"') && $("#rereadAll").checked ? { reread: true } : {}) });
+}
+async function loadFiles() {
+  try { S.inbox = await j(`api/inbox?set=${encodeURIComponent(S.set)}`); } catch (e) { return; }
+  renderAll();
+}
+async function stopRun() {
+  try { S.job = await post("api/stop", { set: S.set }); renderOverview(); }
+  catch (e) { toast(said(e.body) || e.message); }
 }
 async function startRun(opt) {
   S.jobEnd = null;
@@ -1679,7 +1723,7 @@ async function startRun(opt) {
     followJob(job);
   } catch (e) {
     if (e.status === 409 && e.body?.job) followJob(e.body.job);   // already running: join it
-    else toast(e.message);
+    else { toast(said(e.body) || e.message); if (e.body?.problems) loadFiles(); }
   }
 }
 async function checkJobs() {
@@ -1715,12 +1759,17 @@ async function followJob(job) {
       S.job = null; following = null; S.jobEnd = s;
       const runs = await j("api/runs");
       S.runs = runs.filter((r) => r.startsWith(S.set + "-"));
+      await loadFiles();
       await loadRun(s.run_id); status();
       S.jobEnd = s; renderAll();
+      // the one voucher that was read again: back to it, unless the person went on to something else
+      const back = S.back; S.back = null;
+      if (back && s.reread === back && S.screen === "queue") openDoc(back, "todo");
       return;
     }
-    if (s.status === "error") {
-      S.job = null; following = null; S.jobEnd = s; await checkJobs(); return;
+    if (s.status === "error" || s.status === "stopped") {
+      S.job = null; following = null; S.back = null; S.jobEnd = s.status === "error" ? s : null;
+      status(); await checkJobs(); return;
     }
     if (S.screen === "queue") { renderOverview(); renderChecks(); }
   }
