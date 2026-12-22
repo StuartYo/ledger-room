@@ -1642,6 +1642,7 @@ function exportCounts() {
     const d = decided[doc]?.decision;
     if (d === "exclude") c.exclude++;
     else if (d === "defer") c.defer++;
+    else if (st === "NOT_IN_FILE" || (d && docById(doc)?.read_failed)) c.notin++;   // no input line, whatever was decided (export.py apply_review)
     else if (d === "nondeductible") { c.ready++; c.nonded++; }
     else if (d === "confirm" || st === "READY") c.ready++;
     else if (st === "HOLD") c.hold++;
@@ -1822,7 +1823,7 @@ function renderResult() {
   $("#resPreview").innerHTML = `<thead><tr>${PV_COLS.map(([k, h]) => `<th class="${R.includes(k) ? "r" : ""}">${esc(t(h))}</th>`).join("")}</tr></thead>
     <tbody>${body.map((x) => `<tr>${PV_COLS.map(([k], n) => {
       const v = idx[n] >= 0 ? x[idx[n]] : "";
-      if (k === "status") return `<td><span class="st st-${esc(v)}">${esc(t("st_" + v))}</span></td>`;
+      if (k === "status") return `<td><span class="st st-${esc(v)}">${esc(t(["exclude", "defer"].includes(x[head.indexOf("review_decision")]) ? "st_OUT" : "st_" + v))}</span></td>`;
       if (k === "review_decision") return `<td>${v ? esc(t("d_" + v)) : '<span class="muted">' + esc(t("pvRule")) + "</span>"}</td>`;
       if (R.includes(k)) return `<td class="r num">${esc(v === "" ? "" : nt(v))}</td>`;
       if (k.startsWith("format")) { const dd = x[head.indexOf("deduction_code_扣抵代號")] || ""; return `<td class="mono">${esc([v, dd].filter(Boolean).join(" · "))}</td>`; }

@@ -245,3 +245,14 @@ def test_every_text_the_page_asks_for_exists_in_both_languages():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     asked = set(re.findall(r'\b(?:t|tr)\("(\w+)"', app)) | set(re.findall(r'data-i18n(?:-\w+)?="(\w+)"', html))
     assert {k for k in asked if not k.endswith("_")} <= set(r["zh"])
+
+
+def test_the_counts_before_and_after_an_export_match_the_file():
+    """export.py apply_review: a receipt or an unread voucher has no input line, whatever a person decides on it."""
+    r = run(r"""
+      start([["a", ["DUP_CROSS_MONTH"], {}], ["b", ["OVER_LIMIT"], {}], ["c", ["OVER_LIMIT"], {}], ["d", ["READ_FAILED"], {}], ["e", [], {}], ["f", ["DUP_CROSS_MONTH"], {}]]);
+      S.run.docs[3].read_failed = true;
+      S.review.status = { a: "HOLD", b: "NOT_IN_FILE", c: "NOT_IN_FILE", d: "HOLD", e: "READY", f: "HOLD" };
+      S.review.decisions = Object.fromEntries(Object.entries({ a: "confirm", b: "confirm", c: "nondeductible", d: "confirm", f: "nondeductible" }).map(([k, v]) => [k, { decision: v }]));
+      return page("exportCounts()");""")
+    assert r == {"ready": 3, "nonded": 1, "exclude": 0, "defer": 0, "notin": 3, "hold": 0}
