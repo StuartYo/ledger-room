@@ -590,3 +590,61 @@ dialog::backdrop { background: rgba(15, 20, 30, .32); }
   .confirmbox, .loginbox { width: 100%; }
   .gdpick, .dgrid { grid-template-columns: 1fr; }
 }
+
+/* ---------- the guessing game (guess.js) and the show table (--booth) ----------
+   Read standing up, about a metre from a laptop: type grows with the window, and the invoices take all the height
+   the words leave. Same tokens as the rest of the page. */
+.lederow { flex: none; display: flex; align-items: baseline; gap: 8px 24px; justify-content: space-between; margin-bottom: -8px; }
+.lederow .lede { margin-bottom: 0; flex: 0 1 auto; }
+.lederow .linkbtn { flex: none; }
+.app:has(#v-guess.on), .booth .app { grid-template-columns: 1fr; }
+.app:has(#v-guess.on) :is(.rail, .top, .demobar, .keybar), .booth :is(.rail, .top, .keybar, #zOrig) { display: none; }
+.booth #editHint { display: none; }
+.booth .fv { pointer-events: none; text-decoration: none; }
+.booth .cites a { color: inherit; text-decoration: none; cursor: default; }
+#v-guess { --gs-title: clamp(28px, 2.3vw, 46px); --gs-lead: clamp(18px, 1.4vw, 28px); --gs-text: clamp(16px, 1.25vw, 25px); font-size: var(--gs-text); }
+#v-guess p { line-height: 1.45; }
+#v-guess .btn { height: clamp(44px, 3.3vw, 62px); padding: 0 clamp(16px, 1.4vw, 28px); font-size: var(--gs-text); }
+#v-guess kbd { font-size: .78em; height: 1.75em; min-width: 1.75em; }
+.gs-top { flex: none; display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: clamp(14px, 1.05vw, 20px); white-space: nowrap; }
+.gs-top b { color: var(--text); }
+.gs-top .gs-syn { padding-left: 12px; border-left: 1px solid var(--control); overflow: hidden; text-overflow: ellipsis; }
+.gs-pos { color: var(--text-2); font-weight: 600; margin-right: 8px; }
+#v-guess .gs-top .btn { height: clamp(36px, 2.6vw, 48px); font-size: inherit; }
+.gs-ask { flex: none; }
+.gs-ask h1 { font-size: var(--gs-title); font-weight: 700; line-height: 1.25; letter-spacing: -.01em; }
+.gs-ask p { font-size: var(--gs-lead); color: var(--text-2); }
+.gs-cards { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); gap: 24px; }
+.gs-cards.two { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 11%; }
+.gs-card { min-height: 0; display: flex; flex-direction: column; background: var(--surface); border: 2px solid var(--border); border-radius: var(--r-card); overflow: hidden; }
+.gs-card:hover:not(:disabled) { border-color: var(--text); }
+.gs-card:disabled { opacity: 1; }
+.gs-win { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--stage); }
+.gs-photo { position: absolute; top: 0; transform: translateY(var(--up)); }
+.gs-photo img { display: block; width: 100%; }
+.gs-photo svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gs-photo polygon { fill: none; stroke: var(--text-2); stroke-width: 2px; stroke-dasharray: 5 4; }
+.gs-photo .main polygon { fill: rgba(29, 95, 191, .08); stroke: var(--hue); stroke-width: 4px; stroke-dasharray: none; }
+.gs-num { flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; height: clamp(40px, 3vw, 58px); font-weight: 600; }
+.gs-card.ans { border-color: var(--hue); }
+.gs-card.ans .gs-num { color: var(--hue-ink); }
+.gs-card.other img { opacity: .35; }
+.gs-card.other .gs-num { color: var(--muted); }
+.gs-foot { flex: none; display: flex; align-items: center; gap: 24px; min-height: clamp(44px, 3.3vw, 62px); }
+.gs-foot.done { min-height: clamp(104px, 7.6vw, 146px); }
+.gs-foot p { font-size: var(--gs-lead); color: var(--text-2); margin-top: 4px; }
+.gs-how { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+.gs-how kbd + kbd { margin-left: 0; }
+.gs-verdict { font-size: clamp(22px, 1.75vw, 35px); font-weight: 700; line-height: 1.3; }
+.gs-crop { flex: none; width: clamp(280px, 21vw, 420px); aspect-ratio: 2.8; }
+.gs-ask.end p { margin-top: 8px; }
+.gs-recap { flex: 1; min-height: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.gs-recap li { min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+.gs-recap .gs-crop { flex: 1; min-height: 0; width: 100%; aspect-ratio: auto; margin-bottom: 8px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--stage); }
+.gs-recap b { font-size: var(--gs-lead); font-weight: 700; }
+.gs-recap span { color: var(--muted); }
+.gs-all { flex: none; display: grid; gap: 12px; }
+.gs-all .cells { height: clamp(28px, 2.4vw, 44px); }
+.gs-all .legend { font-size: inherit; }
+.gs-all .legend b { font-size: 1.5em; }
+.gs-wait { flex: 1; display: grid; place-content: center; justify-items: center; gap: 16px; }
