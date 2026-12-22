@@ -34,7 +34,7 @@ def parse_period(s) -> str | None:
     y, a, b = (int(x) for x in m.groups())
     if y < 1911:
         y += 1911
-    if not (1 <= a <= 12 and b == a + 1):
+    if not (y < 2100 and 1 <= a <= 12 and b == a + 1):    # '5101年': OCR put a stray digit in front of the year
         return None
     return f"{y}-{a:02d}/{y}-{b:02d}"
 

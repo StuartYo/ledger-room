@@ -18,6 +18,7 @@ def e_invoice(header="115年07-08月"):
     (None, "115年07-08月", "2026-07/2026-08"),
     ("115年07-08月", None, "2026-07/2026-08"),        # OCR read no header: the model's reading is kept
     (ECHO, None, None),                              # the prompt's example is not a reading
+    (None, "5115年09-10月", None),                   # a stray digit in front of the year: not a year, so not a period
 ])
 def test_the_printed_period_wins(said, printed, want):
     fields, prov, _, _ = postprocess({"type": "e_invoice", "period": said}, e_invoice(printed))
