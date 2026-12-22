@@ -234,7 +234,7 @@ Runtime choice, measured on 2026-10-14 (Intel Core i7-13620H laptop, Intel UHD G
   and 10 of his own receipts in two phone photos (laptop, results under [Results](#results)). Those 10 receipts are not
   a blind test: they were looked at while the slip checks and the total reading were written. On the B70: 41 + 17
   public Taiwanese receipt photos (real_tw, real_tw2) whose answer labels were written from the image only and frozen before runs, not checked by a person; 193
-  CORD receipts scored on the total only; and the real company box, 336 vouchers of one small company, labelled by 4
+  CORD receipts scored on the total only; and the real company box, 336 vouchers of one small company, labelled by 4 AI
   labelers from the images. No bookkeeping firm's client documents have been read, no licensed bookkeeper has checked any
   answer key, and no firm has piloted Ledger Room yet.
 - Strict reading on real photos: 0 let through on real_tw is an after-the-fix number (the rule was written after

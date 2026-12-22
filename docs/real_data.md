@@ -6,7 +6,7 @@ per-voucher files stay outside git. Every other mention of "the real company box
 and this rule.
 
 The box holds 336 vouchers: 83 e-invoices, 24 triplicate invoices, 14 two-part cash-register invoices, 155 utility
-bills, 34 postage receipts, 14 tax bills and 12 receipts. Answer key: 4 labelers read the page images only (no ledger,
+bills, 34 postage receipts, 14 tax bills and 12 receipts. Answer key: 4 AI labelers read the page images only (no ledger,
 no OCR, no Ledger Room output), frozen (sha256 prefix fcff2ca60a393f7d) before any Ledger Room read; it was not made
 or checked by a bookkeeper. Fields scored: invoice number, date, seller UBN, total, net, tax (a utility bill's printed
 invoice number is the previous period's e-invoice). First runs on one B70 (`GPU.0`):

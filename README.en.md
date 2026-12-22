@@ -29,7 +29,7 @@ documents and the files disagree.
 
 | Result | Source |
 |---|---|
-| **113 real invoices of one company: its old ledger let 15 wrong rows through, Ledger Room let 0** (10 misread, all 10 held for a person). Compared on the three fields that ledger keeps: invoice number, date, total. One more voucher had a wrong seller tax ID that was not held. The answer key was made from the page images, frozen before any read, and not checked by a bookkeeper | `eval/results_real_company.json` → `old_ledger_vs_ledger_room` |
+| **113 real invoices of one company: its old ledger let 15 wrong rows through, Ledger Room let 0** (10 misread, all 10 held for a person). Compared on the three fields that ledger keeps: invoice number, date, total. One more voucher had a wrong seller tax ID that was not held. The answer key was made by AI from the page images, frozen before any read, and not checked by a bookkeeper | `eval/results_real_company.json` → `old_ledger_vs_ledger_room` |
 | **58 public real Taiwan photos, strict reading: 0 let through** (41 real_tw + 17 real_tw2, the latter a first run with its key frozen before any read). Labels by Claude from the images, not checked by a person | `eval/results_real_tw_strict.json`, `eval/results_real_tw2_strict.json` |
 | **Review agent, strict reading: 19 of 52 held vouchers cleared, 0 cleared wrong** (every proposal re-checked by code) | `eval/results_agent_b70_strict.json` → `summary` |
 | **9B reader + 27B agent on one card: 21.8 GB with both reading, 23.0 GB peak in the agent run (strict reading), of 32 GB** | `eval/results_one_card.json`, `eval/results_agent_b70_strict.json` → `memory_gb.peak` |
