@@ -11,6 +11,7 @@ import hmac
 import json
 import os
 import platform as _platform_mod   # the name "platform" is audit()'s e-invoice platform switch
+import re
 import subprocess
 import threading
 import time
@@ -41,6 +42,26 @@ EVIDENCE = {
 }
 
 
+class UserError(Exception):
+    """Something the person at the screen can fix. The message says what is wrong and what to do, in both languages."""
+    code = "error"
+
+    def __init__(self, zh: str, en: str, code: str | None = None):
+        super().__init__(zh)
+        self.zh, self.en, self.code = zh, en, code or self.code
+
+
+class DiskError(UserError, OSError):
+    code = "disk"
+
+
+def disk_error(p: Path, e: OSError) -> DiskError:
+    return DiskError(f"存不進硬碟（{Path(p).name}）。可能是硬碟滿了，或檔案被同步軟體、防毒軟體鎖住。"
+                     f"清出空間、關掉那些軟體，再試一次。（{type(e).__name__}）",
+                     f"Could not save to disk ({Path(p).name}). The disk may be full, or a sync or antivirus program may "
+                     f"be holding the file. Free some space or close that program, then try again. ({type(e).__name__})")
+
+
 def sha256_file(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
@@ -58,8 +79,91 @@ def unread_files(set_name: str) -> list[dict]:
     return intake.scan(set_name, DATA, OUT)[1]
 
 
+def inbox_config(set_name: str) -> dict:
+    """data/<set>/clients.json. utf-8-sig: Notepad may save it with a byte-order mark."""
+    return json.loads((DATA / set_name / "clients.json").read_text(encoding="utf-8-sig"))
+
+
+def inbox_problems(set_name: str) -> list[dict]:
+    """What stops a check of this inbox, in words its owner can act on: [{"file", "zh", "en"}], [] when it can run.
+    Looked at before the model is loaded: the same mistakes used to surface only after every voucher had been read."""
+    cj, out = f"data/{set_name}/clients.json", []
+
+    def bad(zh: str, en: str, file: str = cj) -> None:
+        out.append({"file": file, "zh": f"{file}：{zh}", "en": f"{file}: {en}"})
+
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", set_name):     # it becomes part of the run id and of file names
+        bad("資料夾名稱只能用英文字母、數字、- 和 _，例如 my_company。把資料夾改名；要顯示的中文名稱寫在 clients.json 的 name。",
+            "the folder name may only use letters, digits, - and _, for example my_company. Rename the folder and put the "
+            "name to show in clients.json under name.", f"data/{set_name}")
+    try:
+        cfg = inbox_config(set_name)
+    except UnicodeDecodeError:
+        bad("檔案編碼不是 UTF-8。用記事本打開，按「另存新檔」，編碼選 UTF-8，再存一次。",
+            "the file is not saved as UTF-8. Open it in Notepad, choose Save as, set Encoding to UTF-8 and save it again.")
+        return out
+    except json.JSONDecodeError as e:
+        m = next((m for m in re.finditer(r",\s*[\]}]", e.doc) if m.start() <= e.pos <= m.end()), None)
+        if m:
+            n = e.doc.count("\n", 0, m.start()) + 1
+            bad(f"第 {n} 行最後多了一個逗號，把那個逗號刪掉。", f"line {n} ends with one comma too many; delete that comma.")
+        else:
+            line = (e.doc.split("\n")[e.lineno - 1:e.lineno] or [""])[0].strip()[:60]
+            bad(f"第 {e.lineno} 行附近的格式不對：{line} 。看這一行和上一行，是不是少了逗號、引號或括號，或用了全形符號。",
+                f"something is wrong near line {e.lineno}: {line} . Look at this line and the one above for a missing comma, "
+                "quote or bracket, or a full-width symbol.")
+        return out
+    except OSError as e:
+        bad(f"檔案打不開（{type(e).__name__}）。看看是不是被別的程式鎖住。",
+            f"the file cannot be opened ({type(e).__name__}). Another program may be holding it.")
+        return out
+    clients = cfg.get("clients") if isinstance(cfg, dict) else None
+    if not isinstance(clients, list) or not clients or not all(isinstance(c, dict) for c in clients):
+        bad("裡面沒有客戶清單（clients）。照範本 data/範本/my_company/clients.json 的樣子寫。",
+            "there is no client list (clients). Follow the template data/範本/my_company/clients.json.")
+        return out
+    ids: list[str] = []
+    for i, c in enumerate(clients, 1):
+        cid = c.get("id")
+        zh, en = f"第 {i} 家客戶", f"client no. {i}"
+        if not isinstance(cid, str) or not cid.strip():
+            bad(f'{zh}沒有 id。加上 "id": "A01"，要和 clients 裡的資料夾名稱一樣。',
+                f'{en} has no id. Add "id": "A01", the same as its folder name under clients.')
+        else:
+            zh, en = f"客戶 {cid} ", f"client {cid}"
+            if cid in ids:
+                bad(f"{zh}寫了兩次，id 不能重複。", f"{en} is listed twice; every id must be different.")
+            ids.append(cid)
+        if not (isinstance(c.get("ubn"), str) and re.fullmatch(r"[0-9]{8}", c["ubn"])):
+            bad(f'{zh}的 ubn（統一編號）要是 8 個數字，前後有引號，例如 "ubn": "12345675"。',
+                f'the ubn of {en} must be 8 digits in quotes, for example "ubn": "12345675".')
+        try:
+            a, b = c["period"]
+            ok = a <= b and all(date.fromisoformat(x).isoformat() == x for x in (a, b))
+        except (KeyError, TypeError, ValueError):
+            ok = False
+        if not ok:
+            bad(f'{zh}{"的 period（申報期別）看不懂" if c.get("period") else "沒有寫 period（申報期別）"}。'
+                '寫成 "period": ["2026-11-01", "2026-12-31"]，第一個是起日、第二個是迄日。',
+                f'the period of {en} is {"not readable" if c.get("period") else "missing"}. Write it as '
+                '"period": ["2026-11-01", "2026-12-31"], first day then last day.')
+        pol = c.get("policy", {})
+        nums = dict(pol) if isinstance(pol, dict) else {"policy": pol}
+        nums |= {k: c[k] for k in ("annual_manufacturing_expenses", "annual_operating_expenses") if c.get(k) is not None}
+        for k, v in nums.items():
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                bad(f"{zh}的 {k} 要直接寫數字，不加引號，也不加千分位逗號，例如 2000。",
+                    f"{k} of {en} must be a plain number, without quotes or a thousands comma, for example 2000.")
+    if len(ids) == len(clients):
+        for cid in sorted({d["client_id"] for d in load_inbox(set_name)[1]} - set(ids)):
+            bad(f"clients.json 裡沒有這家客戶。把資料夾改名成清單裡的 id（{'、'.join(ids[:5])}），或在 clients.json 加一家 id 是 {cid} 的客戶。",
+                f"this client is not in clients.json. Rename the folder to one of the ids there ({', '.join(ids[:5])}), or add "
+                f"a client with the id {cid}.", f"data/{set_name}/clients/{cid}")
+    return out
+
+
 def load_inbox(set_name: str) -> tuple[dict, list[dict]]:
-    cfg = json.loads((DATA / set_name / "clients.json").read_text(encoding="utf-8"))
+    cfg = inbox_config(set_name)
     clients = {c["id"]: c for c in cfg["clients"]}
     return clients, intake.scan(set_name, DATA, OUT)[0]
 
@@ -206,7 +310,10 @@ class AuditLog:
             if good < len(lines) - 1:     # unreadable tail: continue after the last readable entry and say so
                 problem["unreadable_lines"] = len(lines) - 1 - good
         elif not (append and path.exists()):
-            path.write_text("", encoding="utf-8")
+            try:
+                path.write_text("", encoding="utf-8")
+            except OSError as e:
+                raise disk_error(path, e) from e
         if append:
             hd = AuditLog._read_head(self.head_path, self.key, self._rpath)
             if hd is False:
@@ -260,15 +367,22 @@ class AuditLog:
 
     def add(self, event: str, **kw) -> None:
         with self.lock:
-            self.seq += 1
-            e = {"seq": self.seq, "ts": datetime.now().astimezone().isoformat(timespec="seconds"), "event": event, **kw,
+            e = {"seq": self.seq + 1, "ts": datetime.now().astimezone().isoformat(timespec="seconds"), "event": event, **kw,
                  "prev": self.prev}
             body = json.dumps(e, ensure_ascii=False, sort_keys=True).encode("utf-8")
             e["hash"] = hashlib.sha256(body).hexdigest()
             e["mac"] = hmac.new(self.key, body, hashlib.sha256).hexdigest()
-            self.prev = e["hash"]
-            with self.path.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(e, ensure_ascii=True, sort_keys=True) + "\n")
+            size = self.path.stat().st_size if self.path.exists() else 0
+            try:
+                with self.path.open("a", encoding="utf-8") as f:
+                    f.write(json.dumps(e, ensure_ascii=True, sort_keys=True) + "\n")
+            except OSError as err:
+                try:
+                    os.truncate(self.path, size)      # a full disk can leave half a line, which would break the chain
+                except OSError:
+                    pass
+                raise disk_error(self.path, err) from err
+            self.seq, self.prev = e["seq"], e["hash"]     # after the write: a failed entry must not use up a number
             self._write_head()
 
     @staticmethod
@@ -340,12 +454,35 @@ def read_failed(reason: str, detail: str, sha: str | None = None) -> dict:
             "timing": {}, "image_size": None, "ocr_lines": [], "sha256": sha, "cached": False}
 
 
+def _read_json(p: Path) -> dict | None:
+    """A cached read, or None when there is none or a power cut left it damaged (the document is then read again)."""
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def unread(docs: list[dict], model_id: str) -> list[str]:
+    """Doc ids without a cached read by this model: the ones a check needs the model for."""
+    out = []
+    for d in docs:
+        try:
+            cp = OUT / "cache" / f"{cache_key(sha256_file(d['path']), model_id)}.json"
+        except OSError:
+            cp = None
+        if cp is None or _read_json(cp) is None:
+            out.append(d["doc_id"])
+    return out
+
+
 def read_docs(docs: list[dict], reader=None, *, cache=True, progress=None, model_id: str | None = None,
-              reuse: set[str] | None = None, on_error: str = "raise") -> dict[str, dict]:
+              reuse: set[str] | None = None, reread: set[str] | None = None, on_error: str = "raise") -> dict[str, dict]:
     """reuse: doc ids whose cached read may be used even when cache is False (resuming an interrupted check: the
-    documents it had already read are not read again). on_error="hold" (the web app): with a reader loaded, one
-    document that cannot be read (a damaged image, a reader error) becomes read_failed() and the batch goes on;
-    the default "raise" lets a caller with its own retry (eval/bench_concurrency.py) see the error."""
+    documents it had already read are not read again). reread: doc ids read again even though cache is True.
+    on_error="hold" (the web app): with a reader loaded, one document that cannot be read (a damaged image, a reader
+    error) becomes read_failed() and the batch goes on; the default "raise" lets a caller with its own retry
+    (eval/bench_concurrency.py) see the error. A read that cannot be saved (DiskError) always stops the batch: every
+    document after it would fail the same way, and none of them is unreadable."""
     cdir = OUT / "cache"
     cdir.mkdir(parents=True, exist_ok=True)
     out = {}
@@ -370,15 +507,15 @@ def read_docs(docs: list[dict], reader=None, *, cache=True, progress=None, model
         mid = reader.model_id if reader else (model_id or "Qwen3.5-2B-int4-ov")
         cp = cdir / f"{cache_key(sha, mid)}.json"
         rp = cdir / f"{cache_key(sha, mid, raw=True)}.json"
-        use_cache = cache or (reuse is not None and d["doc_id"] in reuse)
-        if use_cache and cp.exists():
-            res = json.loads(cp.read_text(encoding="utf-8"))
+        use_cache = (cache or d["doc_id"] in (reuse or ())) and d["doc_id"] not in (reread or ())
+        res = _read_json(cp) if use_cache else None
+        if res is not None:
             res["cached"] = True
         else:
             if reader is None:
                 raise RuntimeError(f"no cached read for {d['doc_id']} and no reader loaded")
             try:
-                raw = json.loads(rp.read_text(encoding="utf-8")) if (use_cache and rp.exists()) else None
+                raw = _read_json(rp) if use_cache else None
                 raw_cached = raw is not None
                 if raw is None:
                     raw = reader.read_raw(d["path"])
@@ -387,7 +524,7 @@ def read_docs(docs: list[dict], reader=None, *, cache=True, progress=None, model
                 if raw.pop("_dirty", False):   # the reader asked a follow-up question (the total): keep its answer
                     _write_atomic(rp, json.dumps(raw, ensure_ascii=False))
             except Exception as e:     # one bad image must not stop the batch: a person looks at this one
-                if on_error != "hold":
+                if on_error != "hold" or isinstance(e, DiskError):
                     raise
                 res = read_failed("read_error", f"{type(e).__name__}: {e}", sha)
             else:
@@ -403,10 +540,18 @@ def read_docs(docs: list[dict], reader=None, *, cache=True, progress=None, model
 
 
 def _write_atomic(p: Path, text: str) -> None:
-    """Write then rename, so a reader in another thread (or a crash) never sees half a cache file."""
+    """Write then rename, so a reader in another thread (or a crash) never sees half a cache file. Tried three times:
+    on Windows an antivirus scan can hold a file for a moment."""
     tmp = p.with_name(f"{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(p)
+    for left in (2, 1, 0):
+        try:
+            tmp.write_text(text, encoding="utf-8")
+            tmp.replace(p)
+            return
+        except OSError as e:
+            if not left:
+                raise disk_error(p, e) from e
+            time.sleep(0.2)
 
 
 def crop_evidence(img_path: Path, box, out_path: Path, pad: int = 18) -> list[int] | None:
@@ -424,8 +569,8 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
           registry=None, operator: str | None = None, model_id: str | None = None, read_fn=None,
           platform_invoices: set[str] | dict[str, set[str]] | None = None,
           platform_void: set[str] | dict[str, set[str]] | None = None, platform: str | None = None,
-          reuse: set[str] | None = None, resumed_from: str | None = None, on_read_error: str = "raise",
-          agent=None, agent_replay: bool = False, agent_progress=None) -> dict:
+          reuse: set[str] | None = None, reread: set[str] | None = None, resumed_from: str | None = None,
+          on_read_error: str = "raise", agent=None, agent_replay: bool = False, agent_progress=None) -> dict:
     """registry: optional business-registration lookup (registry.py); the evaluation never passes one.
     read_fn: replaces read_docs (same signature), e.g. tiered.TieredReader.read_docs for the two-card mode.
     platform_invoices: invoice numbers already in the e-invoice platform download for this period (one set, or
@@ -434,11 +579,15 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
     platform="auto": load both from data/platform/<client UBN>/ for each client's own period (the web app does this;
     the evaluation does not, so its scores are unchanged). Explicit platform_invoices / platform_void win.
     reuse / resumed_from: resuming an interrupted check (the web app): the documents it had read come from the cache.
+    reread: documents read again even when a cached read exists (read_docs).
     agent: an agent.Agent (the 27B with tools) that looks at the held documents; code checks what it proposes and a
     document whose reasons all go away is "agent-verified" (agent.py). agent_replay: without a loaded agent, use the
     agent runs stored for these documents (cache) and check them again. Neither: no agent step, and the result says so."""
+    problems = inbox_problems(set_name)
+    if problems:
+        raise UserError("\n".join(p["zh"] for p in problems), "\n".join(p["en"] for p in problems), "inbox")
     clients, docs = load_inbox(set_name)
-    unread = unread_files(set_name)
+    not_read = unread_files(set_name)
     platform_records = None
     if platform == "auto":
         from . import einvoice_platform
@@ -456,11 +605,11 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
             model=reader.model_id if reader else f"cache ({model_id or 'Qwen3.5-2B-int4-ov'})", device=reader.device if reader else "cache",
             network="none: OCR and model run locally (OpenVINO); no outbound requests", basis=PII_RULE,
             registry=registry.label if registry is not None else None,
-            **({"unread": [{"file": u["file"], "reason": u["reason"]} for u in unread]} if unread else {}),
+            **({"unread": [{"file": u["file"], "reason": u["reason"]} for u in not_read]} if not_read else {}),
             **({"resumed_from": resumed_from, "reused_reads": len(reuse or ())} if resumed_from else {}))
     t0 = time.time()
     reads = (read_fn or read_docs)(docs, reader, cache=cache, progress=progress, model_id=model_id,
-                                   **({"reuse": reuse} if reuse else {}),
+                                   **({"reuse": reuse} if reuse else {}), **({"reread": reread} if reread else {}),
                                    **({"on_error": on_read_error} if read_fn is None else {}))
     # a read_fn may mark a document it could not read at all ({"read_failed": {"reason", "detail"}}, e.g. the
     # reader process died on it twice): no rules run on it, it goes to a person as READ_REVIEW with that reason
@@ -591,7 +740,7 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
     }
     log.add("run_end", **{k: v for k, v in summary.items() if k != "run_id"})
     result = {
-        "synthetic": True, "summary": summary, "operator": operator or getpass.getuser(),
+        "synthetic": inbox_config(set_name).get("synthetic") is True, "summary": summary, "operator": operator or getpass.getuser(),
         "clients": list(clients.values()),
         "docs": [{"doc_id": d["doc_id"], "client_id": d["client_id"], "month": d["month"],
                   "image": f"{set_name}/clients/{d['doc_id']}", "fields": reads[d["doc_id"]]["fields"],
@@ -624,7 +773,8 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
             result["period_check"] = {"error": f"{type(e).__name__}: {e}"}
     export.write_csv(result, rdir / "export_media.csv")
     export.write_summary_csv(result, rdir / "export_summary.csv")
-    (rdir / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    # whole or not at all: the web app takes a run with a result.json as finished
+    _write_atomic(rdir / "result.json", json.dumps(result, ensure_ascii=False, indent=1))
     return result
 
 
