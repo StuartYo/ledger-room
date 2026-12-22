@@ -16,7 +16,8 @@ if errorlevel 1 (
   echo.
   echo 裝好以後，再按兩下 啟動.bat。
   echo.
-  pause
+  echo 按任意鍵關掉這個視窗。
+  pause >nul
   exit /b 1
 )
 ".venv\Scripts\python.exe" -m web.server --open %*
@@ -24,7 +25,8 @@ if errorlevel 1 (
   echo.
   echo Ledger Room 沒有開起來，原因寫在上面。看不懂的話，把這個視窗拍下來，傳給協助你的人。
   echo.
-  pause
+  echo 按任意鍵關掉這個視窗。
+  pause >nul
   exit /b 1
 )
 "%SystemRoot%\System32\timeout.exe" /t 5 >nul 2>nul
