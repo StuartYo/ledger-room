@@ -27,28 +27,27 @@ const I18N = {
     riskWrong: "如果直接報稅，會多扣 <b>{t}</b> 的稅。",
     riskNote: "在國稅局查到之前自己更正：補稅加利息，不罰款（稅捐稽徵法第 48-1 條）。",
     emptyTitle: "這裡還沒有單據",
-    emptyInbox: "把這一期的照片（JPG 或 PNG）放進 <span class='mono'>data/{set}/clients/客戶代號/年-月/</span> 資料夾，再重新整理這一頁。",
+    emptyInbox: "把這一期的照片或 PDF 放進 <span class='mono'>data/{set}/clients/客戶代號/年-月/</span> 資料夾，再重新整理這一頁。JPG、PNG、HEIC、PDF、TIF、WebP、BMP 都能讀。",
+    noneReadTitle: "還沒有讀得到的單據", noneReadSub: "先處理下面的檔案，再重新整理這一頁。",
+    openFolder: "打開發票資料夾", openFolderDone: "資料夾打開了。檔案放好以後，重新整理這一頁。",
     noRunTitle: "這一期還沒檢查", noRunSub: "按「檢查這一期」，程式會讀完每一張單據，再照稅法規則檢查一遍。",
-    newDocsTitle: "有 {n} 張新單據還沒檢查", newDocsSub: "重新檢查這一期，新單據才會算進去。",
+    newDocsTitle: "有 {n} 張新單據還沒檢查", newDocsSub: "重新檢查這一期，新單據才會算進去。讀過的不會再讀一次。",
     allDoneTitle: "都決定好了", allDoneSub: "可以匯出這一期的申報檔了。",
     exportedTitle: "這一期的申報檔已經匯出", exportedSub: "{who}・{when}。之後有改決定，再匯出一次就好。",
     doneMust: "讀完了，{n} 張一定要你決定", doneLook: "讀完了，{n} 張建議看一下", doneZero: "讀完了，沒有要你決定的",
-    // why a check stopped: err_<kind>, picked by runErrKind(); a code the server sends (job.error_code) wins over the text
+
     errTitle: "這次檢查沒有跑完",
-    err_memory: "這台電腦的記憶體不夠。請關掉其他程式，再試一次。",
-    err_no_model: "這台電腦上找不到讀單據的模型。請找幫你安裝的人把模型裝好，再試一次。",
-    err_other: "程式中途出錯了。請再試一次；還是不行，就把下面的訊息傳給幫你安裝的人。",
-    errKept: "已讀完的 {d} 張不會不見。", errRaw: "給工程師看的訊息",
+
     intTitle: "上次檢查在第 {i} / {n} 張停了", intSub: "可能是電腦重開或程式關掉了。已讀完的 {d} 張不會不見。",
-    resume: "從第 {k} 張接著讀", restart: "全部重新檢查",
+
     runBtn: "檢查這一期", recheck: "重新檢查",
     startReview: "開始決定", exportBtn: "匯出申報檔",
     onlyAdmin: "只有管理員可以開始檢查",
     carried: "上次決定過、問題也一樣的 {n} 張，沿用上次的決定。",
-    skipped: "有 {n} 個檔案沒有讀，只能讀 JPG 和 PNG：{f}",
     lgAll: "張讀完", lgMust: "張一定要你決定", lgLook: "張建議看一下", lgReady: "張沒問題", lgAgent: "其中 {n} 張是 AI 再查一次後沒問題", lgDone: "張已決定",
     metaLast: "上次檢查：{when}", history: "以前的檢查", periodErr: "電子發票沒有一起核對：{e}",
-    unreadTitle: "有 {n} 個檔案讀不到，請先處理", pageOf: "第 {p} 頁，共 {n} 頁",
+    unreadTitle: "有 {n} 個檔案讀不到，請先處理", unreadMore: "還有 {n} 個，全部列出", unreadShow: "看是哪些", unreadHide: "收起",
+    pageOf: "第 {p} 頁，共 {n} 頁",
     unreadHeld: "檢查後會列在「待決定」，不會漏掉。", unreadLost: "這個檔案不會出現在檢查結果裡。",
     unreadWhy_type: "不是圖片或 PDF", unreadFix_type: "如果是單據，請另存成 PDF 或 JPG 再放進來；壓縮檔要先解開。",
     unreadWhy_place: "放錯資料夾", unreadFix_place: "請移到「clients／客戶代號／年-月」資料夾裡，不要放在外面，也不要再多包一層。",
@@ -69,13 +68,13 @@ const I18N = {
 
     // the model on this computer (/api/status model_state), stopping and reading again
     mdlLoading: "模型載入中，已經過 {s} 秒。第一次通常要 1 分鐘左右，示範資料和讀過的單據現在就能看。",
-    mdlReady: "模型可以用了", mdlNotLoaded: "第一次檢查時才載入模型",
+
     mdlNone: "這台電腦還沒有模型，新的單據讀不了。示範資料和讀過的單據照常能看。", mdlFailed: "模型沒有載入成功",
     stopBtn: "停止", stopping: "正在停，手上這張讀完就停…",
     stopTitle: "停在第 {i} / {n} 張", stopSub: "讀完的 {d} 張都留著，接著讀不用重來。",
     errResumeSub: "讀完的 {d} 張都留著。原因：{e}", resumeBtn: "接著讀",
     progToRead: "要讀 {r} 張，其他 {c} 張用上次讀到的內容", progNoneToRead: "{n} 張都讀過了，直接照規則檢查",
-    rereadAll: "全部重新讀", rereadAllTip: "每一張都再讀一次，不用上次讀到的內容。每張約 {s} 秒。",
+    rereadAll: "全部重新讀", rereadAllTip: "每一張都再讀一次，不用上次讀到的內容。",
     rereadOne: "重新讀這張", rereadOneTip: "只有這張再讀一次，其他的用上次讀到的內容。",
     boxBadTitle: "這個收件匣的設定要先修正", boxBadSub: "修好存檔後，重新整理這一頁。其他收件匣不受影響。",
 
@@ -94,7 +93,7 @@ const I18N = {
 
     // right column of the overview
     chkHead: "匯出前",
-    chkReadOk: "單據都讀過了", chkReadSkip: "有 {n} 個檔案沒有讀，只能讀 JPG 和 PNG",
+    chkReadOk: "單據都讀過了", chkReadSkip: "另外有 {n} 個檔案讀不到，列在上面",
     chkNone: "這一期還沒檢查", chkNew: "有新單據還沒檢查", chkRun: "檢查中：{i} / {n}", chkAgent: "AI 再查一次：{i} / {n}", chkReadSub: "檢查完才能匯出",
     chkDecOk: "一定要你決定的都好了", chkDecNo: "還有一定要你決定的單據", chkDecSub: "決定完才能匯出",
     chkLogOk: "紀錄完整", chkLogOkSub: "沒有人改過紀錄", chkLogBad: "紀錄被動過", chkLogBadSub: "到「紀錄」頁看是哪一筆",
@@ -115,6 +114,7 @@ const I18N = {
     askPaper: "請看紙本確認", readOnceTip: "兩種讀法只有一種讀到這個字",
     zoomIn: "放大", zoomOut: "縮小", fit: "符合視窗", openOriginal: "開原圖", back: "回到清單", prev: "上一張", next: "下一張",
     photoLoading: "照片載入中", photoFail: "照片沒有載入", photoRetry: "再試一次", photoWait: "等照片出來再決定", photoFailHelp: "還是不行，就換一張照片放回資料夾，再重新檢查。",
+    photoFailUnread: "這個檔案打不開，所以沒有照片。可以照手上的紙本把右邊填上，或把檔案修好再檢查一次。",
     stakeTax: "稅額 {t}", stakeSame: "同一張：{d}",
     viewNone: "這張沒問題。", viewNotRun: "這張還沒檢查。", notRead: "還沒讀。",
     einvTitle: "電子發票・從財政部平台下載",
@@ -132,6 +132,7 @@ const I18N = {
     // decisions: toasts, group decisions
     toastOne: "{c}：{d}", toastGroup: "{n} 張決定為「{d}」", toastUndone: "已復原 {n} 張", undo: "復原", taken: "已收回決定",
     paperHint: "先看左邊照片。右邊的字讀錯了，點一下就能改。",
+    paperHintNeed: "標「還缺這一格」的，照紙本填上，才能放進申報檔。",
     paperHintUbn: "如果紙本上的統一編號就是錯的，先問記帳士再決定。",
     paperHintDup: "先看兩張照片是不是同一張。是同一張，就留一張，另一張選「這張不報」；真的買了兩次，選「照這樣報」。",
     sugTag: "建議", sugTip: "依這個問題，記帳士通常會這樣決定；要不要照做由你決定",
@@ -140,7 +141,7 @@ const I18N = {
     fEditTip: "讀錯了？點一下改（或按 C）", fSave: "儲存", fCancel: "取消", fRevert: "還原",
     fCorrected: "人改過", fCorrectedTip: "{who} 對照紙本改的・原本讀到 {old}", fWas: "原本讀到", fWasNone: "原本沒讀到",
     fSaved: "{f}改成 {v}・已重新檢查", fReverted: "{f}還原成讀到的 {v}", fSame: "跟原本一樣，沒有改",
-    fEmpty: "（空白）", fInputAria: "改{f}",
+    fEmpty: "（空白）", fInputAria: "改{f}", fNeed: "還缺這一格", fPickType: "請選類型",
     fErr_amount: "金額要是整數，例如 4652 或 4,652", fErr_invoice_no: "發票號碼是 2 個英文字母加 8 個數字，例如 AB12345678",
     fErr_ubn: "統一編號是 8 個數字", fErr_date: "日期寫成 2026-09-14 或 115/09/14", fErr_field: "這一欄不能在這裡改",
     fErr_doc_type: "類型請從清單裡選", fErr_voucher_no: "票號最多 10 個英文字母或數字", fErr_customs_no: "繳納證號碼是 14 個英文字母或數字",
@@ -157,8 +158,9 @@ const I18N = {
     gdTitle: "整組決定：{r}", gdBody: "這一組有 {n} 張還沒決定。每一張都會用你的名字寫進紀錄，按「復原」可以收回。",
     gdPaper: "這一組另外有 {n} 張要看紙本，不能整組決定，請一張一張看。", gdOnlyPaper: "這一組要看紙本，不能整組決定，請一張一張看。",
     gdPick: "全部決定為", gdGo: "決定這 {n} 張", gdMore: "還有 {n} 張", saveFail: "這個決定沒有存進去：{e}",
-    // /api/review refuses "checked OK" (409): e.body.code
-    dErr_missing_fields: "還缺{f}。先照紙本補上，才能選「照這樣報」",
+    gdMissing: "另外 {n} 張還缺欄位，沒有一起決定",
+    // /api/review refuses to file it (409): e.body.code
+    dErr_missing_fields: "還沒補齊：{f}。照紙本補上才能報",
     dErr_zero_tax: "稅額是 0，還不能放進申報檔。紙本有印稅額就填上；真的是免稅或零稅率，選「這張不報」，另外人工輸入",
 
     // key bar
@@ -181,13 +183,13 @@ const I18N = {
     v_ok: "沒有人改過紀錄（{n} 筆）", v_nokey: "沒有發現改動（{n} 筆），但這台電腦找不到操作金鑰，沒辦法完全確定",
 
     // dialogs
-    confirmRunTitle: "檢查這一期", confirmRunBody: "要讀 <b>{n}</b> 張單據（{m} 家客戶）。",
+    confirmRunTitle: "檢查這一期", confirmRunBody: "要檢查 <b>{n}</b> 張單據（{m} 家客戶）。讀過的不會再讀一次。",
     confirmRunEta: "大約 {min} 分鐘（每張約 {s} 秒）。", confirmRunLeave: "可以關掉這一頁，回來會自動接上。但不要關掉黑色視窗。",
     start: "開始檢查", cancel: "取消", close: "關閉",
     confirmExpTitle: "匯出這一期的申報檔",
     expReady: "這期要報", expNonded: "其中不能扣稅", expExclude: "這張不報", expDefer: "留到下期", expNotIn: "本來就不用逐張報",
     expHold: "還沒決定", expNote: "這個檔案要先給記帳士看過，不能直接拿去報稅。",
-    expAgain: "這一期 {when}已由 {who} 匯出過，再匯出會產生新的檔案。", expGo: "匯出申報檔", expXlsx: "下載 Excel 檔（統一編號和發票號碼開頭的 0 不會不見）", expSummary: "另外下載：免用統一發票收據的合計（401 申報書用）",
+    expAgain: "這一期 {when}已由 {who} 匯出過，再匯出會產生新的檔案。", expXlsx: "匯出 Excel 檔", expCsv: "改用 CSV 檔", expCsvWhy: "別的程式要匯入時才用；用 Excel 打開 CSV，號碼開頭的 0 會不見。", expSummary: "另外下載：免用統一發票收據的合計（401 申報書用）",
     expLocked: "還有 {n} 張一定要你決定。決定完才能匯出。", expNoRun: "這一期還沒檢查，沒有東西可以匯出。",
     loginTitle: "登入 Ledger Room", loginSub: "請向事務所管理員索取帳號。", user: "帳號", password: "密碼", signIn: "登入",
     loginFail: "登入失敗",
@@ -199,10 +201,10 @@ const I18N = {
     demoStart: "先玩玩看，不會存檔", demoTitle: "示範模式",
     demoTip: "用這份示範資料，把決定和匯出整個做一遍。決定只留在這個分頁，不會存檔。",
     demoLine: "決定只留在這個分頁，不會存檔。匯出的檔案也會標明是示範。",
-    demoFill: "其餘 {n} 張照建議決定", demoFillPaper: "其餘 {n} 張照建議決定，另外 {m} 張要看紙本", demoPaperLeft: "剩下 {m} 張要看紙本，請一張一張決定",
+    demoFill: "其餘 {n} 張照建議決定", demoFillPaper: "其餘 {n} 張照建議決定，另外 {m} 張要看紙本", demoPaperLeft: "剩下 {m} 張要看紙本", demoDefer: "這 {m} 張先留到下期",
     demoEnd: "結束示範", demoUser: "示範",
     demoOn: "已進入示範模式：接下來的決定不會存檔", demoOff: "已結束示範，接下來的決定會存檔",
-    demoFilled: "{n} 張已照建議決定（只在示範）",
+    demoFilled: "{n} 張已照建議決定（只在示範）", demoDeferred: "{n} 張先留到下期（只在示範）",
     demoNoEdit: "示範模式還不能改欄位。先結束示範再改，或按 1 到 4 決定。", demoNoAgent: "示範模式不能改 AI 的結果，請先結束示範", demoNoRun: "示範模式不能重新檢查，請先結束示範",
     demoOffer: "想先看匯出結果？用示範模式走一遍，不會存檔。",
     demoExportedTitle: "示範的申報檔已經匯出", demoExportedSub: "沒有存檔。可以重來一次，或結束示範。",
@@ -215,7 +217,7 @@ const I18N = {
     resSubDemo: "檔案列出全部 {n} 張，這期要報的有 {r} 張。{d} 張照你的決定。這是示範，沒有存檔。",
     resAgain: "重來一次", resLog: "看紀錄", resBack: "回到待決定", resOpen: "看匯出結果",
     resFiles: "檔案", resCounts: "張數", resPreview: "檔案內容", resPrevSub: "共 {n} 列，欄位照國稅局的進項媒體申報檔排",
-    resLines: "{n} 列", resMediaNote: "申報檔（CSV，給記帳士看）", resSummaryNote: "免用統一發票收據的合計（401 申報書用）", resDownload: "下載",
+    resLines: "{n} 列", resXlsxNote: "申報檔（Excel，給記帳士看）", resMediaNote: "申報檔（CSV，給記帳士看）", resSummaryNote: "免用統一發票收據的合計（401 申報書用）", resDownload: "下載",
     pvClient: "客戶", pvInv: "發票號碼", pvDate: "日期", pvCodes: "格式・扣抵代號", pvTax: "稅額",
     pvTotal: "總計", pvStatus: "結果", pvDecision: "決定", pvRule: "照規則",
     // the second look by an AI (the agent): AI checks, code verifies, a person signs
@@ -281,27 +283,26 @@ const I18N = {
     riskWrong: "Filed as they are, you would claim <b>{t}</b> too much tax.",
     riskNote: "Corrected before the tax office asks: tax plus interest, no fine (Tax Collection Act Art. 48-1).",
     emptyTitle: "No vouchers here yet",
-    emptyInbox: "Put this period's photos (JPG or PNG) in the <span class='mono'>data/{set}/clients/CLIENT/YYYY-MM/</span> folder, then reload this page.",
+    emptyInbox: "Put this period's photos or PDFs in the <span class='mono'>data/{set}/clients/CLIENT/YYYY-MM/</span> folder, then reload this page. JPG, PNG, HEIC, PDF, TIF, WebP and BMP can be read.",
+    noneReadTitle: "No voucher can be read yet", noneReadSub: "Fix the files below first, then reload this page.",
+    openFolder: "Open the voucher folder", openFolderDone: "The folder is open. Once the files are in it, reload this page.",
     noRunTitle: "This period has not been checked", noRunSub: "Press “Check this period”: the app reads every voucher, then checks them against the tax rules.",
-    newDocsTitle: "New vouchers not checked yet: {n}", newDocsSub: "Check this period again to include them.",
+    newDocsTitle: "New vouchers not checked yet: {n}", newDocsSub: "Check this period again to include them. Vouchers already read are not read again.",
     allDoneTitle: "Everything is decided", allDoneSub: "You can export this period's tax file.",
     exportedTitle: "This period's tax file is exported", exportedSub: "{who} · {when}. If you change a decision, export again.",
     doneMust: "All read. {n} need your decision", doneLook: "All read. {n} are worth a look", doneZero: "All read. Nothing needs your decision",
     errTitle: "This check did not finish",
-    err_memory: "This computer ran out of memory. Close other programs and try again.",
-    err_no_model: "The model that reads the vouchers is not on this computer. Ask whoever installed the app to add it, then try again.",
-    err_other: "Something went wrong in the app. Try again; if it happens again, send the message below to whoever installed the app.",
-    errKept: "Vouchers already read are kept: {d}.", errRaw: "Message for the engineer",
+
     intTitle: "The last check stopped at voucher {i} of {n}", intSub: "The computer restarted or the app was closed. Vouchers already read are kept: {d}.",
-    resume: "Continue from voucher {k}", restart: "Check everything again",
+
     runBtn: "Check this period", recheck: "Check again",
     startReview: "Start deciding", exportBtn: "Export the tax file",
     onlyAdmin: "Only an admin can start a check",
     carried: "Decision kept from last time, because the problems are the same: {n}.",
-    skipped: "{n} not read: {f}. Only JPG and PNG can be read.",
     lgAll: "read", lgMust: "need your decision", lgLook: "worth a look", lgReady: "no problem", lgAgent: "{n} of them after a second look by AI", lgDone: "decided",
     metaLast: "Last check: {when}", history: "Earlier checks", periodErr: "E-invoices were not checked together with these: {e}",
-    unreadTitle: "{n} files cannot be read; fix these first", pageOf: "page {p} of {n}",
+    unreadTitle: "{n} files cannot be read; fix these first", unreadMore: "{n} more: list them all", unreadShow: "Show them", unreadHide: "Hide",
+    pageOf: "page {p} of {n}",
     unreadHeld: "The check will list it under To decide, so it is not lost.", unreadLost: "This file will not appear in the check.",
     unreadWhy_type: "Not a picture or a PDF", unreadFix_type: "If it is a voucher, save it as a PDF or JPG and add that; unpack zip files first.",
     unreadWhy_place: "In the wrong folder", unreadFix_place: "Move it into clients / CLIENT / YYYY-MM: not above that folder, and not in another folder inside it.",
@@ -320,13 +321,13 @@ const I18N = {
     progLeave: "You can close this page; it picks up again when you come back.",
 
     mdlLoading: "Loading the model, {s} s so far. The first time usually takes about a minute; the sample data and the vouchers already read can be opened now.",
-    mdlReady: "The model is ready", mdlNotLoaded: "The model loads with the first check",
+
     mdlNone: "This computer does not have the model yet, so new vouchers cannot be read. The sample data and the vouchers already read still open.", mdlFailed: "The model did not load",
     stopBtn: "Stop", stopping: "Stopping after this voucher…",
     stopTitle: "Stopped at {i} of {n}", stopSub: "The {d} vouchers already read are kept; continuing does not read them again.",
     errResumeSub: "The {d} vouchers already read are kept. Reason: {e}", resumeBtn: "Continue",
     progToRead: "{r} to read, {c} reused from the last reading", progNoneToRead: "All {n} already read; checking them against the rules",
-    rereadAll: "Read all again", rereadAllTip: "Reads every voucher again instead of using the last reading. About {s} s each.",
+    rereadAll: "Read all again", rereadAllTip: "Reads every voucher again instead of using the last reading.",
     rereadOne: "Read this one again", rereadOneTip: "Reads only this voucher again; the others keep their last reading.",
     boxBadTitle: "This inbox needs a fix first", boxBadSub: "Save the file, then reload this page. The other inboxes are not affected.",
 
@@ -343,7 +344,7 @@ const I18N = {
     decidedBy: "{who} · {when}", saving: "Saving…",
 
     chkHead: "Before you export",
-    chkReadOk: "All vouchers are read", chkReadSkip: "Files not read: {n}. Only JPG and PNG can be read",
+    chkReadOk: "All vouchers are read", chkReadSkip: "Files that cannot be read: {n}, listed above",
     chkNone: "This period is not checked yet", chkNew: "There are new vouchers not checked yet", chkRun: "Checking: {i} of {n}", chkAgent: "Second look by AI: {i} of {n}", chkReadSub: "You can export after the check",
     chkDecOk: "Everything that needed you is decided", chkDecNo: "Some vouchers still need your decision", chkDecSub: "You can export once they are decided",
     chkLogOk: "Log complete", chkLogOkSub: "Nobody has changed the log", chkLogBad: "The log was changed", chkLogBadSub: "Open the Log page to see which entry",
@@ -363,6 +364,7 @@ const I18N = {
     askPaper: "Check the paper", readOnceTip: "Only one of the two readings found this",
     zoomIn: "Zoom in", zoomOut: "Zoom out", fit: "Fit", openOriginal: "Open original", back: "Back to the list", prev: "Previous", next: "Next",
     photoLoading: "Loading the photo", photoFail: "The photo did not load", photoRetry: "Try again", photoWait: "Wait for the photo, then decide", photoFailHelp: "If it still fails, put a new photo in the folder and check again.",
+    photoFailUnread: "This file cannot be opened, so there is no photo. Type the fields on the right from the paper, or repair the file and check again.",
     stakeTax: "tax {t}", stakeSame: "same as {d}",
     viewNone: "No problem on this voucher.", viewNotRun: "This voucher is not checked yet.", notRead: "Not read yet.",
     einvTitle: "E-invoice · from the Ministry of Finance platform",
@@ -377,6 +379,7 @@ const I18N = {
 
     toastOne: "{c}: {d}", toastGroup: "{n} vouchers decided: {d}", toastUndone: "Undone: {n}", undo: "Undo", taken: "decision taken back",
     paperHint: "Look at the photo on the left first. If something on the right was read wrong, click it to correct it.",
+    paperHintNeed: "Fill in what is marked “Still missing” from the paper before this can be filed.",
     paperHintUbn: "If the tax ID is wrong on the paper itself, ask your accountant before you decide.",
     paperHintDup: "First see whether the two photos show the same voucher. If so, keep one and choose “Leave it out” for the other; if it really was bought twice, choose “File as read”.",
     sugTag: "Suggested", sugTip: "What an accountant usually decides for this problem; the decision is yours",
@@ -384,7 +387,7 @@ const I18N = {
     fEditTip: "Read wrong? Click to correct (or press C)", fSave: "Save", fCancel: "Cancel", fRevert: "Restore",
     fCorrected: "Corrected", fCorrectedTip: "Corrected from the paper by {who} · read {old}", fWas: "Read", fWasNone: "not read",
     fSaved: "{f} changed to {v} · checked again", fReverted: "{f} restored to the reading {v}", fSame: "Same as before: nothing changed",
-    fEmpty: "(blank)", fInputAria: "Correct {f}",
+    fEmpty: "(blank)", fInputAria: "Correct {f}", fNeed: "Still missing", fPickType: "Choose a type",
     fErr_amount: "An amount is a whole number, e.g. 4652 or 4,652", fErr_invoice_no: "An invoice number is 2 letters and 8 digits, e.g. AB12345678",
     fErr_ubn: "A tax ID is 8 digits", fErr_date: "Write the date as 2026-09-14 or 115/09/14", fErr_field: "This field cannot be corrected here",
     fErr_doc_type: "Choose a type from the list", fErr_voucher_no: "A ticket or receipt number is up to 10 letters or digits",
@@ -402,7 +405,8 @@ const I18N = {
     gdTitle: "Decide the group: {r}", gdBody: "{n} vouchers to decide in this group. Each one goes into the log under your name; Undo takes them back.",
     gdPaper: "{n} more can't be decided as a group: look at the paper for each one.", gdOnlyPaper: "This group needs the paper. It can't be decided as a group; look at them one by one.",
     gdPick: "Decision for all of them", gdGo: "Decide {n} vouchers", gdMore: "and {n} more", saveFail: "This decision was not saved: {e}",
-    dErr_missing_fields: "Still missing: {f}. Fill it in from the paper before choosing “File as read”",
+    gdMissing: "{n} left out: a field is still missing",
+    dErr_missing_fields: "Not complete yet: {f}. Fill it in from the paper before this can be filed",
     dErr_zero_tax: "The tax is 0, so this cannot be filed yet. If the paper prints a tax, type it in; if the sale is exempt or zero-rated, choose “Leave it out” and key it by hand",
 
     kMove: "move", kDecide: "decide", kOpen: "open", kGroup: "same problem together", kDecideGroup: "decide the group", kSearch: "search",
@@ -422,13 +426,13 @@ const I18N = {
     v_tail: "Entries are missing from the end of the log; they may have been deleted", v_unsigned: "Nobody has changed the log ({n} entries). This check is from before the log was signed.",
     v_ok: "Nobody has changed the log ({n} entries)", v_nokey: "No changes found ({n} entries), but the operator key is not on this computer, so this is not certain",
 
-    confirmRunTitle: "Check this period", confirmRunBody: "This reads <b>{n}</b> vouchers ({m} clients).",
+    confirmRunTitle: "Check this period", confirmRunBody: "This checks <b>{n}</b> vouchers ({m} clients). Vouchers already read are not read again.",
     confirmRunEta: "About {min} min (about {s} s each).", confirmRunLeave: "You can close this page; it picks up again when you come back. But do not close the black window.",
     start: "Start the check", cancel: "Cancel", close: "Close",
     confirmExpTitle: "Export this period's tax file",
     expReady: "Filed this period", expNonded: "of which tax not claimed", expExclude: "Leave it out", expDefer: "Next period", expNotIn: "No line needed anyway",
     expHold: "Not decided yet", expNote: "Have your accountant check this file first. Do not file it as it is.",
-    expAgain: "{who} already exported this period {when}. Exporting again makes a new file.", expGo: "Export the tax file", expXlsx: "Download for Excel (tax IDs keep a leading 0)", expSummary: "Also: receipt totals for the 401 return",
+    expAgain: "{who} already exported this period {when}. Exporting again makes a new file.", expXlsx: "Export to Excel", expCsv: "Use a CSV file instead", expCsvWhy: "Only for importing into another program; a CSV opened in Excel loses the 0 at the start of a number.", expSummary: "Also: receipt totals for the 401 return",
     expLocked: "{n} still need your decision. You can export once they are decided.", expNoRun: "This period has not been checked; there is nothing to export.",
     loginTitle: "Sign in to Ledger Room", loginSub: "Ask the firm's admin for an account.", user: "User", password: "Password", signIn: "Sign in",
     loginFail: "Sign-in failed",
@@ -439,10 +443,10 @@ const I18N = {
     demoStart: "Try it out, nothing is saved", demoTitle: "Demo mode",
     demoTip: "Go through deciding and exporting with this sample data. Decisions stay in this tab and are not saved.",
     demoLine: "Decisions stay in this tab and are not saved. Exported files are marked as a demo.",
-    demoFill: "Take the suggestion for the other {n}", demoFillPaper: "Take the suggestion for {n}; {m} need the paper", demoPaperLeft: "{m} left to decide with the paper, one by one",
+    demoFill: "Take the suggestion for the other {n}", demoFillPaper: "Take the suggestion for {n}; {m} need the paper", demoPaperLeft: "{m} left to decide with the paper", demoDefer: "Leave these {m} for next period",
     demoEnd: "End demo", demoUser: "demo",
     demoOn: "Demo mode is on: decisions from here are not saved", demoOff: "Demo ended: decisions are saved again",
-    demoFilled: "{n} vouchers decided as suggested (demo only)",
+    demoFilled: "{n} vouchers decided as suggested (demo only)", demoDeferred: "{n} vouchers left for the next period (demo only)",
     demoNoEdit: "Fields can't be corrected in demo mode yet. End the demo to correct one, or press 1 to 4 to decide.", demoNoAgent: "The AI's result can't be changed in demo mode. End the demo first.", demoNoRun: "End the demo before checking again",
     demoOffer: "Want to see the export first? Go through it in demo mode; nothing is saved.",
     demoExportedTitle: "The demo tax file is exported", demoExportedSub: "Nothing was saved. Start over, or end the demo.",
@@ -454,7 +458,7 @@ const I18N = {
     resSubDemo: "The file lists all {n} vouchers; {r} are filed this period. {d} follow your decisions. This is a demo: nothing was saved.",
     resAgain: "Start over", resLog: "Open the log", resBack: "Back to the list", resOpen: "View the export",
     resFiles: "Files", resCounts: "Vouchers", resPreview: "What is in the file", resPrevSub: "{n} lines, laid out like the tax office's input records",
-    resLines: "{n} lines", resMediaNote: "Tax file (CSV, for your accountant)", resSummaryNote: "Receipt totals for the 401 return", resDownload: "Download",
+    resLines: "{n} lines", resXlsxNote: "Tax file (Excel, for your accountant)", resMediaNote: "Tax file (CSV, for your accountant)", resSummaryNote: "Receipt totals for the 401 return", resDownload: "Download",
     pvClient: "Client", pvInv: "Invoice no.", pvDate: "Date", pvCodes: "Format · deduction", pvTax: "Tax",
     pvTotal: "Total", pvStatus: "Result", pvDecision: "Decision", pvRule: "by the rules",
     tabAgent: "Cleared by AI", agentShort: "Checked by AI, verified by code",
@@ -571,8 +575,8 @@ const RULES_TEXT = {
     zh: { v: "電子發票裡已經有這張", why: "平台下載的電子發票裡已經有這張，不用再報一次。", check: "選「這張不報」。" },
     en: { v: "Already among the e-invoices", check: "Choose “Leave it out”." } },
   DUP_PRIOR_FILING: {
-    zh: { v: "以前已經報過", why: "這張在之前的申報裡已經扣過稅。", check: "選「這張不報」。" },
-    en: { v: "Already filed before", check: "Choose “Leave it out”." } },
+    zh: { v: "以前報過或匯出過", why: "這張在以前的申報裡，或在以前從這個程式匯出的檔案裡。同一張的稅不能扣兩次。", check: "真的報過了，選「這張不報」；上次只是匯出、沒有拿去報，選「照這樣報」。" },
+    en: { v: "Already filed or exported before", check: "If it was filed, choose “Leave it out”. If it was only exported and never filed, choose “File as read”." } },
   PLATFORM_AMOUNT_DIFF: {
     zh: { v: "照片和電子發票的金額不同", why: "照片上的金額，和平台下載的電子發票不一樣。", check: "跟照片對一次，看哪邊才對。" },
     en: { v: "Photo and e-invoice amounts differ", check: "Compare with the photo to see which one is right." } },
@@ -605,6 +609,26 @@ function ruleSays(e, f, lang, tr) {
     if (!gone.length) return say(null, amountSays(f, tr));
     return { ...say(zh ? "有金額沒讀到" : "An amount was not read", tr("amMissing", { f: gone.join(zh ? "和" : ", ") }), zh ? "照紙本把沒讀到的金額填上。" : "Fill in the missing amount from the paper."),
       why: zh ? "少了銷售額或稅額，就不知道可以扣多少稅。" : R.why };
+  }
+  if (e.rule_id === "READ_REVIEW" && e.reason) {
+    const line = I18N[lang]["unreadWhy_" + e.reason], fix = I18N[lang]["unreadFix_" + e.reason];
+    return { ...say(zh ? "這張讀不到" : "This file could not be read", line ? line + (zh ? "。" : ".") : zh ? "檔案打不開，或讀到一半出錯。" : "It did not open, or reading it failed.",
+      (zh ? "照手上的紙本把欄位填上，先選類型。或把檔案修好再檢查一次" : "Type the fields in from the paper, the type first. Or repair the file and check again") + (fix ? (zh ? "：" : ": ") + fix : zh ? "。" : ".")),
+      why: zh ? "整張都沒有讀到，程式不知道上面寫什麼。" : R.why };
+  }
+  if (badCheckDigit(e)) {
+    const k = e.evidence_fields[0], U = RULES_TEXT.UBN_CHECKSUM[lang];
+    return { ...say(zh ? "統一編號可能不對" : "Tax ID may be wrong", zh ? `${tr("f_" + k)} ${f[k] || ""} 不合統一編號的編碼規則。` : `${tr("f_" + k)} ${f[k] || ""} does not follow the tax ID check-digit rule.`, U.check),
+      why: zh ? "可能讀錯，也可能紙本就印錯；程式也沒有把握這幾個數字讀對了。" : R.why };
+  }
+  if (e.rule_id === "NOT_A_VOUCHER" && f.doc_type === "receipt" && /without seller UBN or invoice number/.test(e.message || "")) {
+    return { ...say(zh ? "收據上沒有賣方統一編號" : "The receipt has no seller tax ID", zh ? "也沒有號碼，看不出是誰開的。" : "It has no number either, so nothing says who issued it.",
+      zh ? "紙本上有，就點右邊的欄位填上；真的沒有，選「這張不報」，再跟客戶要發票或收據。" : "If the paper has one, fill it in on the right; if not, choose “Leave it out” and ask the client for an invoice or a receipt."),
+      why: zh ? "看不出是誰開的單據，不能單獨拿來報稅。" : R.why };
+  }
+  if (e.rule_id === "DUP_PRIOR_FILING" && e.exported_at) {
+    const day = String(e.exported_at).slice(0, 10);
+    return say(null, zh ? `${day} 從這個程式匯出過，不一定真的報了。` : `Exported from this program on ${day}; it may not have been filed.`);
   }
   if (e.rule_id === "OVER_LIMIT" && p.limit != null && f.total != null) {
     return say(null, zh ? `${kind || "這張"} ${money(f.total)} 元，超過這家客戶設定的上限 ${money(p.limit)} 元。`
@@ -654,14 +678,12 @@ const SUGGEST = {
 };
 // the printed months and the date of one invoice disagree: one of the two was read wrong (rules.py, kind "label")
 const periodLabel = (e) => e.rule_id === "PERIOD_MISMATCH" && (e.evidence_fields || []).includes("invoice_period");
+// one reading only, and its check digit is wrong too (rules.py run_rules, 1.): the message is the one place that says so
+const badCheckDigit = (e) => e.rule_id === "READ_REVIEW" && /check digit is wrong/.test(e.message || "");
 const needsPaper = (e) => PAPER_FIRST.has(e.rule_id) || unsureDup(e) || periodLabel(e);
 // a date after the filing period goes to the next one; an earlier date can still be claimed now (Art. 29)
 const suggestFor = (exs) => (exs.some(needsPaper) ? null
   : exs[0].rule_id === "PERIOD_MISMATCH" && exs[0].severity !== "warning" ? "defer" : SUGGEST[exs[0].rule_id] || "confirm");
-
-// Why a check stopped: the server's error_code when it sends one there is a text for (err_<code>), else the exception text.
-const RUN_ERRORS = [["memory", /OUT_OF_|bad_alloc|MemoryError|out of memory|allocat/i], ["no_model", /openvino_\w+\.xml|model.*(not found|no such file)/i]];
-const runErrKind = (job) => (I18N.en["err_" + job.error_code] ? job.error_code : (RUN_ERRORS.find(([, re]) => re.test(job.error || "")) || ["other"])[0]);
 
 // ---- what was read, for the eye only: result.json and the export keep the reader's own text ----
 // Simplified characters the reader writes, as Traditional: GB2312 level 1 characters that Big5 does not have, so no

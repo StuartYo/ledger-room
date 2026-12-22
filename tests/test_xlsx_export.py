@@ -1,5 +1,6 @@
 """The export as .xlsx: tax IDs, invoice numbers and codes are text, so a leading 0 survives Excel; amounts are numbers.
 Read back here with the standard library (and with openpyxl in test_voucher_export.py, where it is installed). SYNTHETIC."""
+import base64
 import csv
 import io
 import json
@@ -78,3 +79,18 @@ def test_web_export_as_xlsx_has_the_same_lines_as_the_csv(web):  # noqa: F811
     log = [json.loads(x) for x in (rdir / "review.jsonl").read_text(encoding="utf-8").splitlines()]
     ex = [e for e in log if e["event"] == "export"]
     assert len(ex) == 2 and ex[0]["filed"] == ex[1]["filed"] and export.rows(result(doc()))[0]["status"] == "READY"
+
+
+def test_the_page_gets_both_files_from_one_export(web):  # noqa: F811
+    """The result screen shows the lines (the CSV) and saves the .xlsx: one press on Export is one entry on record."""
+    port, out, run = web
+    rdir = out / "runs" / run
+    (rdir / "result.json").write_text(json.dumps(result(doc()), ensure_ascii=False), encoding="utf-8")
+    code, data, _ = req(port, "GET", f"/api/export?run={run}&format=both")
+    r = json.loads(data)
+    assert code == 200 and [f["name"] for f in (r["xlsx"], r["csv"])] == [f"ledger_room_{run}_media_reviewed_masked.{x}" for x in ("xlsx", "csv")]
+    log = [json.loads(x) for x in (rdir / "review.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert len([e for e in log if e["event"] == "export"]) == 1
+    rows = list(csv.reader(io.StringIO(r["csv"]["csv"].lstrip("\ufeff"))))
+    assert [[str(v) for _, v in x] for x in cells(base64.b64decode(r["xlsx"]["b64"]))] == rows
+    assert req(port, "GET", f"/api/export?run={run}")[1].decode("utf-8-sig") == r["csv"]["csv"].lstrip("\ufeff")

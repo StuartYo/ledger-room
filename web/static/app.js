@@ -27,18 +27,21 @@ const S = {
 };
 S.screen = S.page;
 const DECISIONS = ["confirm", "nondeductible", "exclude", "defer"];
+const FILES = ["confirm", "nondeductible"];           // these two put the voucher into the tax file
 const GOOD = new Set(["ocr-confirmed", "ocr-confirmed (second reader)", "snapped", "ocr-zoom", "ocr-role", "ocr", "ocr-keyword", "person", "agent-verified"]);
 // fields a person can correct on the review screen (ledger_room/corrections.py EDITABLE)
-const EDITABLE = ["invoice_no", "date", "seller_ubn", "buyer_ubn", "net", "tax", "total"];
+const EDITABLE = ["invoice_no", "date", "seller_ubn", "buyer_ubn", "net", "tax", "total", "doc_type"];
 // a field a READ_REVIEW reason sends to a person is never labelled "two sources agree", whatever its provenance:
 // otherwise the reason says "read from one source only" and the table under it says the opposite
 const heldFields = (exs) => new Set((exs || []).filter((e) => e.rule_id === "READ_REVIEW")
   .flatMap((e) => [...(e.evidence_fields || []), ...(e.evidence || []).map((v) => v.field)]));
 const provOk = (field, prov, held) => GOOD.has(prov) && !held.has(field);
 const FIELD_KEYS = ["doc_type", "invoice_no", "date", "invoice_period", "seller_name", "seller_ubn", "buyer_name", "buyer_ubn", "items", "net", "tax", "total", "note", "category"];
-const FIELD_CORE = ["invoice_no", "date", "seller_name", "seller_ubn", "buyer_ubn", "items", "net", "tax", "total"];
+const FIELD_CORE = ["invoice_no", "date", "seller_name", "seller_ubn", "buyer_ubn", "items", "net", "tax", "total", "doc_type"];
 const AMOUNT = ["net", "tax", "total"];
-const fmtVal = (f, v) => (v == null || v === "" ? t("fEmpty") : AMOUNT.includes(f) ? nt(v) : String(v));
+const fmtVal = (f, v) => (v == null || v === "" ? t("fEmpty") : AMOUNT.includes(f) ? nt(v) : f === "doc_type" ? showVal(f, v) : String(v));
+// the voucher type; a ticket or a customs certificate has its own, the reader only says "receipt" (corrections.py reading)
+const kindOf = (d) => d?.tax_voucher_kind || d?.fields?.doc_type;
 // a field as the page shows it (i18n.js goods, hant); editing and the export keep what was read
 function showVal(f, v) {
   if (v == null) return "";
@@ -48,11 +51,14 @@ function showVal(f, v) {
   if (f === "items") return goods(Array.isArray(v) ? v : v.split("; ").map((desc) => ({ desc }))).map((i) => [hant(i.desc), i.qty != null ? `× ${i.qty}` : "", i.amount != null ? nt(i.amount) : ""].filter(Boolean).join(" ")).join(S.lang === "zh" ? "；" : "; ");
   return hant(v);
 }
-// the fields this voucher asks a person to compare with the paper: read once, or named by a reason that needs the photo
-const askFields = (exs) => new Set([...heldFields(exs), ...exs.filter((e) => needsPaper(e) && !unsureDup(e)).flatMap((e) => e.evidence_fields || [])]);
+// what a voucher still needs before it can be filed (/api/review missing); "tax_type", a tax of 0, is settled in the tax field
+const missingOf = (id) => S.review.missing?.[id] || [];
+const needFields = (d) => [...new Set(missingOf(d?.doc_id).map((f) => (f === "tax_type" ? "tax" : f)))];
+// the fields this voucher asks a person to compare with the paper: missing, read once, or named by a reason that needs the photo
+const askFields = (exs, d) => new Set([...needFields(d), ...heldFields(exs), ...exs.filter((e) => needsPaper(e) && !unsureDup(e)).flatMap((e) => e.evidence_fields || [])]);
 // the one Enter opens on a voucher without a suggestion
 const fixField = (d, exs) => {
-  const can = d?.fields && !d.platform ? [...askFields(exs)].filter((f) => EDITABLE.includes(f)) : [];
+  const can = d?.fields && !d.platform ? [...askFields(exs, d)].filter((f) => EDITABLE.includes(f)) : [];
   return can.find((f) => d.fields[f] == null) || can[0];   // one that was not read comes first
 };
 
@@ -91,6 +97,7 @@ const ICONS = {
   scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>',
   receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M14 8H8"/><path d="M16 12H8"/><path d="M13 16H8"/>',
   wifiOff: '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   play: '<path d="M6 3l14 9-14 9V3z"/>', refresh: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
 };
@@ -159,6 +166,14 @@ const um = () => (S.unmasked && S.unmasked === S.runId ? "&unmask=1" : "");
 const nt = (n) => (n == null || n === "" || isNaN(+n) ? "—" : "NT$" + Number(n).toLocaleString("en-US"));
 const shortName = (n) => String(n || "").replace(/(股份)?有限公司$/, "");
 
+// the address of a picture: a file name can hold # % ?, so each part of the path is encoded on its own
+const picUrl = (base, path) => `${base}/${String(path).split("/").map(encodeURIComponent).join("/")}`;
+// a voucher's file as the page names it; intake.py gives each page of a PDF or TIF a name of its own
+function fileName(id) {
+  const d = S.inbox.docs.find((x) => x.doc_id === id);
+  return d?.pages ? `${id.replace(/ 第\d+頁$/, "")}${S.lang === "zh" ? "・" : " · "}${t("pageOf", { p: d.page, n: d.pages })}` : id;
+}
+
 // ---------- network: retries, offline bar, sign-in ----------
 function setOffline(on) {
   if (S.offline === on) return;
@@ -177,6 +192,8 @@ async function j(url, opt) {
   return r.json();
 }
 const post = (url, obj) => j(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
+// what the server says went wrong: Chinese in error, English in error_en where it has both
+const said = (x) => (S.lang === "en" && x?.error_en) || x?.error || "";
 // a short message at the bottom; with an undo function it carries an Undo button (Z does the same)
 function toast(msg, undo) {
   const el = $("#toast");
@@ -259,8 +276,9 @@ function maskBlock() {
 function bindPop(p) { $$("[data-unmask]", p).forEach((b) => (b.onclick = toggleUnmask)); }
 function modelLine() {
   const s = S.status;
-  if (!s) return t("modelLoading");
-  return (s.model_loaded ? t("modelOn", { m: s.model, d: s.device }) : t("modelLater")) + (s.strict ? ` · ${t("strict")}` : "");
+  const at = s?.model_state?.state;
+  if (!s || at === "loading") return t("modelLoading");
+  return (s.model_loaded ? t("modelOn", { m: s.model, d: s.device }) : t({ no_model: "mdlNone", failed: "mdlFailed" }[at] || "modelLater")) + (s.strict ? ` · ${t("strict")}` : "");
 }
 // the review agent on this machine (server agent_status): on, or waiting for the first check; nothing where it is not installed
 function agentLine() {
@@ -351,9 +369,16 @@ function renderInboxSelect(value) {
   sel.innerHTML = S.boxes.map((b) => `<option value="${esc(b.set)}">${esc(b.name?.[S.lang] || b.set)}</option>`).join("");
   if (value) sel.value = value;
 }
+// the model loads while the page is open: ask again until it is there, so the note about it goes away by itself
 async function status() {
+  clearTimeout(status.t);
+  const was = S.status?.model_state?.state;
   try { S.status = await j("api/status"); } catch (e) { S.status = null; }
   renderStatus();
+  if (guessBooth()) return;
+  const now = S.status?.model_state?.state;
+  if (S.inbox && S.screen === "queue") now === was ? renderModel() : renderOverview();
+  if (now === "loading" || now === "no_model") status.t = setTimeout(status, now === "loading" ? 1000 : 10000);
 }
 // "Intel(R) Arc(TM) Pro B70 Graphics (dGPU)" -> "Arc Pro B70"
 const hwShort = (s) => String(s || "").replace(/\((R|TM|C)\)/gi, "").replace(/\(.*?\)/g, "").replace(/^Intel\s+/i, "").replace(/\s+Graphics\b/i, "").replace(/\s+/g, " ").trim();
@@ -367,6 +392,7 @@ async function loadInbox(set) {
   S.demo = false; S.demoRun = null; S.result = null;
   if (S.screen === "result") S.screen = S.page;
   S.set = set; S.client = "ALL"; S.run = null; S.runId = null; S.jobEnd = null; S.focus = 0; S.collapsed.clear(); S.last = null;
+  S.unreadOpen = null; S.unreadAll = false;
   S.review = { decisions: {}, exports: [], status: {}, blocking: [] };
   if (S.screen === "review") { S.screen = S.page; S.view = null; }
   S.inbox = await j(`api/inbox?set=${encodeURIComponent(set)}`);
@@ -410,7 +436,7 @@ const evValue = (exs, f) => exs.flatMap((e) => e.evidence || []).find((v) => v.f
 let _items = null, _itemsKey = null;
 function items() {
   // cached until the run, the review state or the language changes (renderAll calls this many times)
-  const key = [S.runId, S.runGen, S.lang, JSON.stringify(S.review.decisions), JSON.stringify(S.review.status)].join("|");
+  const key = [S.runId, S.runGen, S.lang, JSON.stringify(S.review.decisions), JSON.stringify(S.review.status), JSON.stringify(S.review.missing)].join("|");
   if (_items && _itemsKey === key) return _items;
   const by = new Map();
   for (const e of allExceptions()) {
@@ -427,14 +453,16 @@ function items() {
     it.status = st;
     it.must = st ? st === "HOLD" : it.exs.some((e) => blocking.has(e.rule_id) || e.severity === "hold");
     it.dec = S.review.decisions?.[it.doc_id] || null;
-    it.paper = it.exs.some(needsPaper);
-    it.suggest = suggestFor(it.exs);                  // null when the paper comes first
+    // null when the paper comes first: a reason that needs it, or a field still missing on a voucher that would be filed
+    const sug = suggestFor(it.exs), fill = FILES.includes(sug) && missingOf(it.doc_id).length > 0;
+    it.paper = it.exs.some(needsPaper) || fill;
+    it.suggest = fill ? null : sug;
     const d = docById(it.doc_id), f = d?.fields || {};
     it.doc = d;
     it.inv = f.invoice_no || evValue(it.exs, "invoice_no") || null;
     it.total = f.total ?? evValue(it.exs, "total");
     it.tax = f.tax ?? evValue(it.exs, "tax");
-    it.type = f.doc_type;
+    it.type = kindOf(d);
     return it;
   });
   _itemsKey = key;
@@ -456,7 +484,7 @@ function agentItems() {
   const im = itemMap(), q = S.q.toLowerCase();
   return S.run.docs.filter((d) => agentOk(d) && !im.has(d.doc_id) && (S.client === "ALL" || d.client_id === S.client)
       && (!q || [clientName(d.client_id), d.client_id, d.doc_id, d.fields?.invoice_no].some((x) => String(x || "").toLowerCase().includes(q))))
-    .map((d) => ({ doc_id: d.doc_id, client_id: d.client_id, doc: d, agent: true, inv: d.fields?.invoice_no, total: d.fields?.total, tax: d.fields?.tax, type: d.fields?.doc_type }))
+    .map((d) => ({ doc_id: d.doc_id, client_id: d.client_id, doc: d, agent: true, inv: d.fields?.invoice_no, total: d.fields?.total, tax: d.fields?.tax, type: kindOf(d) }))
     .sort((a, b) => a.client_id.localeCompare(b.client_id) || a.doc_id.localeCompare(b.doc_id));
 }
 function sortItems(list) {
@@ -562,8 +590,10 @@ async function flush() {
       } catch (e) {
         if (e.status) {   // the server refused it: drop it, say so
           S.outbox.shift(); store.set("outbox", S.outbox);
-          toast(t("saveFail", { e: e.message }));
+          const need = e.body?.missing;
           if (o.run === S.runId) await loadReview();
+          if (need && o.run === S.runId && !S.editing) { openDoc(o.doc_id, S.view?.mode ?? "todo", true); S.view.need = need; showPhoto(); }
+          else toast(need ? needText(need) : t("saveFail", { e: e.message }));
         } else {          // no connection: try again shortly
           setTimeout(flush, 3000);
           return;
@@ -611,13 +641,13 @@ function latestDecisionTs() {
 }
 function stepState() {
   const n = S.inbox.docs.length, running = !!S.job;
-  const s1 = n > 0;
+  const none = !n && !S.inbox.problems?.length;       // while the settings are broken the server lists no vouchers
   const s2 = !!S.run && !newDocs() && !running;
   const p = pendingMust().length;
   const s3 = s2 && p === 0;
   const ex = lastExport();
   const s4 = s3 && !!ex && tsMs(ex.ts) >= latestDecisionTs();
-  return { s1, s2, s3, s4, p, n, running };
+  return { none, s2, s3, s4, p, n, running };
 }
 function runUser() { return S.run?.operator || S.jobEnd?.user || ""; }
 // who ran the check (the signed-in account; kept in the audit log), labelled so it does not read like a stray word;
@@ -630,45 +660,97 @@ function runByText() {
 function btn(id, label, cls = "", extra = "", ic = "", k = "") {
   return `<button class="btn ${cls}" id="${id}" ${extra}>${ic ? icon(ic, 15) : ""}<span>${label}</span>${k ? kbd(k) : ""}</button>`;
 }
-const adminOnly = () => (isAdmin() ? "" : `disabled title="${esc(t("onlyAdmin"))}"`);
+// why no check can start here now, as the button's attributes; empty when one can
+function noRun() {
+  const why = !isAdmin() ? "onlyAdmin" : S.inbox.problems?.length ? "boxBadTitle" : S.status?.model_state?.state === "no_model" ? "mdlNone" : "";
+  return why ? `disabled title="${esc(t(why))}"` : "";
+}
+
+// above the strip: what keeps a voucher out of the check, and what to do about it
+const note = (head, more, body) => `<div class="card note"><div class="nh">${icon("alert")}<b>${esc(head)}</b><span class="sp"></span>${more}</div>${body}</div>`;
+function renderNotes() {
+  const el = $("#ovNotes"), bad = S.inbox.problems || [], list = S.inbox.unread || [];
+  let html = bad.length ? note(t("boxBadTitle"), "", `<ul>${bad.map((p) => `<li>${esc(S.lang === "en" ? p.en : p.zh)}</li>`).join("")}</ul><p>${esc(t("boxBadSub"))}</p>`) : "";
+  // open until the check has run; after it, the files it holds are in the queue and one line is enough
+  const open = S.unreadOpen ?? (!S.run || newDocs() > 0), shown = !open ? [] : S.unreadAll ? list : list.slice(0, 5), rest = list.length - shown.length;
+  if (list.length) {
+    html += note(t("unreadTitle", { n: list.length }), folderBtn("openFolder2", "sm") + (S.run ? `<button class="linkbtn" id="unreadOpen" aria-expanded="${open}">${esc(t(open ? "unreadHide" : "unreadShow"))}</button>` : ""),
+      open ? `<ul class="unread">${shown.map((u) => `<li><span class="mono">${esc(u.file)}</span><span><b>${esc(t("unreadWhy_" + u.reason))}</b>${S.lang === "zh" ? "。" : ". "}${esc(t("unreadFix_" + u.reason))} <span class="muted">${esc(t(u.doc_id ? "unreadHeld" : "unreadLost"))}</span></span></li>`).join("")}</ul>
+        ${rest ? `<button class="linkbtn" id="unreadAll">${esc(t("unreadMore", { n: rest }))}</button>` : ""}` : "");
+  }
+  renderModel();
+  if (html === renderNotes.html) return;                // as with Stop: a button replaced under the mouse loses the click
+  renderNotes.html = el.innerHTML = html;
+  $("#unreadOpen") && ($("#unreadOpen").onclick = () => { S.unreadOpen = !open; renderNotes(); });
+  $("#unreadAll") && ($("#unreadAll").onclick = () => { S.unreadAll = true; renderNotes(); });
+  wireFolder("#openFolder2");
+}
+function renderModel() {
+  const M = S.status?.model_state, at = !S.job && canCheck() ? M?.state : null;
+  $("#ovModel").innerHTML = at === "loading" ? `<div class="card note"><div class="nh soft">${icon("clock")}<span>${esc(t("mdlLoading", { s: Math.round(M.elapsed_s) }))}</span></div></div>`
+    : at === "no_model" || at === "failed" ? note(t(at === "failed" ? "mdlFailed" : "mdlNone"), "", `<p>${esc(said(M))}</p>`) : "";
+}
+// a check starts, stops and loads the model for real: not in demo mode, not at the show table
+const canCheck = () => !S.demo && !guessBooth();
+// the inbox's folder in the file explorer: only for the person sitting at this computer (server.can_open_folder)
+const folderBtn = (id, cls = "") => (S.me?.open_folder ? btn(id, t("openFolder"), "ghost " + cls, "", "folder") : "");
+function wireFolder(id) {
+  const b = $(id);
+  if (b) b.onclick = async () => { try { await post("api/open-folder", { set: S.set }); toast(t("openFolderDone")); } catch (e) { toast(said(e.body) || e.message); } };
+}
 
 // overview: a one-line title, one line under it, the buttons, then the period strip (or the progress of a check).
 // While a voucher waits, "Start deciding" is the only filled button.
 function renderOverview() {
   const st = stepState();
   let head = "", sub = "", btns = "";
+  renderNotes();
   if (S.job) {
     // after the reading, the agent takes the held vouchers: its own counter and bar, not "50 of 50" standing still
     const j0 = S.job, ag = j0.status === "agent", gi = ag ? j0.agent_i || 0 : j0.i, gn = ag ? j0.agent_n || 0 : j0.n;
-    const per = ag ? j0.agent_avg_s : j0.avg_s || j0.last_s, left = gn ? gn - gi : 0;
+    // a voucher already read takes no time: at most the ones to read are still to come
+    const toRead = j0.n_to_read, per = ag ? j0.agent_avg_s : j0.avg_s || j0.last_s, left = gn ? Math.min(gn - gi, ag ? gn : toRead ?? gn) : 0;
     const eta = per && left ? (left * per < 60 ? t("progEtaS") : t("progEta", { m: Math.ceil((left * per) / 60) })) : "";
     const main = j0.status === "loading model" ? t("loadingModel") : j0.status === "queued" ? t("queued")
       : ag ? t("progAgent", { i: Math.min(gi + 1, gn), n: gn }) : t("progMain", { i: j0.i, n: j0.n });
-    const bits = [ag ? t("progAgentRead", { n: j0.n }) : "", eta, per ? t("progPer", { s: Math.round(per * 10) / 10 }) : "",
-      !ag && j0.n_failed ? t("progFail", { n: j0.n_failed }) : "", !ag && j0.cached ? t("progCached") : ""].filter(Boolean);
+    const reuse = ag || toRead == null || toRead === j0.n ? "" : toRead ? t("progToRead", { r: toRead, c: j0.n - toRead }) : t("progNoneToRead", { n: j0.n });
+    const bits = [ag ? t("progAgentRead", { n: j0.n }) : "", reuse, eta, per ? t("progPer", { s: Math.round(per * 10) / 10 }) : "",
+      !ag && j0.n_failed ? t("progFail", { n: j0.n_failed }) : "", !ag && !reuse && j0.cached ? t("progCached") : ""].filter(Boolean);
     const d = S.inbox.docs.find((x) => x.doc_id === j0.doc_id);
     const idle = ["loading model", "queued"].includes(j0.status);      // nothing to count yet: the bar only says it is alive
     $("#ovTitle").textContent = t("progTitle");
     $("#ovSub").textContent = t("progLeave");
-    $("#ovBtns").innerHTML = "";
+    // drawn again only when it changes: this runs twice a second, and a button replaced under the mouse loses the click
+    const box = $("#ovBtns"), key = [j0.id, !!j0.stopping, S.lang].join();
+    if (box.dataset.k !== key) {
+      box.dataset.k = key;
+      box.innerHTML = !canCheck() ? "" : j0.stopping ? `<span class="muted">${esc(t("stopping"))}</span>` : btn("stopBtn", t("stopBtn"), "ghost", isAdmin() || !j0.live ? "" : "disabled", "x");
+      $("#stopBtn") && ($("#stopBtn").onclick = stopRun);
+    }
     $("#periodCard").hidden = false;     // a period's first check has no strip yet, and the card starts hidden
-    $("#periodCard").innerHTML = `<div class="progress">${d ? `<img src="img/${esc(d.image)}" alt="">` : `<div class="thumbph">${icon("scan", 20)}</div>`}
-      <div class="grow"><div class="prog-main">${esc(main)}</div><div class="muted">${esc(idle ? t("keepWindow") : bits.join(" · "))}</div>
+    $("#periodCard").innerHTML = `<div class="progress">${d ? `<img src="${esc(picUrl("img", d.image))}" alt="">` : `<div class="thumbph">${icon("scan", 20)}</div>`}
+      <div class="grow"><div class="prog-main">${esc(main)}</div><div class="muted">${esc(idle ? (j0.model_elapsed_s != null ? t("mdlLoading", { s: Math.round(j0.model_elapsed_s) }) + gap() : "") + t("keepWindow") : bits.join(" · "))}</div>
       <div class="pbar${idle ? " idle" : ""}"><span${idle ? "" : ` style="width:${gn ? (100 * gi) / gn : 2}%"`}></span></div></div></div>`;
     return;
   }
   const intr = S.interrupted[0];
-  const runB = (label, cls = "primary") => btn("runBtn", label, cls, adminOnly(), "play");
-  const recheckB = btn("runBtn", t("recheck"), "ghost", adminOnly(), "refresh");
+  const runB = (label, cls = "primary") => btn("runBtn", label, cls, noRun(), "play");
+  const recheckB = btn("runBtn", t("recheck"), "ghost", noRun(), "refresh");
   const expB = (cls, ic = "download") => btn("exportBtn", t("exportBtn"), cls, "", ic);
-  const goOn = () => btn("resumeBtn", t("resume", { k: intr.n_done + 1 }), "primary", adminOnly(), "play") + btn("runBtn", t("restart"), "ghost", adminOnly());
-  if (!st.s1) { head = t("emptyTitle"); sub = t("emptyInbox", { set: esc(S.set) }); }
-  else if (S.jobEnd?.status === "error") {
+  const goOn = () => btn("resumeBtn", t("resumeBtn"), "primary", noRun(), "play") + recheckB;
+  // the check that just failed, or one that failed while this page was closed
+  const bad = S.jobEnd?.status === "error" ? S.jobEnd : intr?.status === "error" ? intr : null;
+  if (S.inbox.problems?.length && !S.run) { head = t("noRunTitle"); btns = runB(t("runBtn")); }
+  else if (st.none && S.inbox.unread?.length) { head = t("noneReadTitle"); sub = t("noneReadSub"); }
+  else if (st.none) { head = t("emptyTitle"); sub = t("emptyInbox", { set: esc(S.set) }); btns = folderBtn("openFolder"); }
+  else if (bad) {
     head = t("errTitle");
-    sub = t("err_" + runErrKind(S.jobEnd)) + (intr ? gap() + t("errKept", { d: intr.n_done }) : "")
-      + (S.jobEnd.error ? `<details class="errraw"><summary>${t("errRaw")}${icon("chevronDown", 14)}</summary><pre class="mono">${esc(S.jobEnd.error)}</pre></details>` : "");
+    sub = esc(intr ? t("errResumeSub", { d: intr.n_done, e: said(bad) }) : said(bad));
     btns = intr ? goOn() : runB(t("runBtn"));
-  } else if (intr) { head = t("intTitle", { i: intr.i, n: intr.n }); sub = t("intSub", { d: intr.n_done }); btns = goOn(); }
+  } else if (intr) {
+    const by = intr.status === "stopped" ? "stop" : "int";
+    head = t(by + "Title", { i: intr.i, n: intr.n }); sub = t(by + "Sub", { d: intr.n_done }); btns = goOn();
+  }
   else if (!S.run) { head = t("noRunTitle"); sub = t("noRunSub"); btns = runB(t("runBtn")); }
   else if (newDocs()) { head = t("newDocsTitle", { n: newDocs() }); sub = t("newDocsSub"); btns = runB(t("recheck")); }
   else if (undecided().length) {
@@ -685,9 +767,10 @@ function renderOverview() {
   if (S.jobEnd?.carried) sub += gap() + t("carried", { n: S.jobEnd.carried });
   $("#ovTitle").textContent = head;
   $("#ovSub").innerHTML = sub;
-  $("#ovBtns").innerHTML = btns;
+  $("#ovBtns").innerHTML = btns; $("#ovBtns").dataset.k = "";
   $("#runBtn") && ($("#runBtn").onclick = () => confirmRun());
   $("#resumeBtn") && ($("#resumeBtn").onclick = () => startRun({ resume: intr.run_id }));
+  wireFolder("#openFolder");
   $("#reviewBtn") && ($("#reviewBtn").onclick = startDeciding);
   $("#exportBtn") && ($("#exportBtn").onclick = () => confirmExport());
   $("#resultBtn") && ($("#resultBtn").onclick = () => { S.screen = "result"; renderAll(); });
@@ -812,11 +895,12 @@ function setGroup(on) { S.group = on; store.set("group", on); S.collapsed.clear(
 function renderClients() {
   const must = {}, docsBy = {};
   pendingMust().forEach((it) => (must[it.client_id] = (must[it.client_id] || 0) + 1));
-  S.inbox.docs.forEach((d) => (docsBy[d.client_id] = (docsBy[d.client_id] || 0) + 1));
+  const docs = S.inbox.problems?.length ? S.run?.docs || [] : S.inbox.docs;      // while the settings are broken the server lists no vouchers
+  docs.forEach((d) => (docsBy[d.client_id] = (docsBy[d.client_id] || 0) + 1));
   const item = (id, name, n, of) => `<li><button data-id="${esc(id)}" class="${S.client === id ? "on" : ""}" aria-pressed="${S.client === id}" title="${S.run ? esc(t("clientLeft", { n, of })) : ""}">
       <span class="nm">${esc(name)}</span><span class="ct">${S.run ? `<b class="${n ? "hot" : ""}">${n}</b> / ` : ""}${of}</span>
       ${id === "ALL" ? "" : `<span class="cbar"><i style="width:${of ? Math.min(100, (n / of) * 100) : 0}%"></i></span>`}</button></li>`;
-  $("#clients").innerHTML = item("ALL", t("allClients"), pendingMust().length, S.inbox.docs.length) +
+  $("#clients").innerHTML = item("ALL", t("allClients"), pendingMust().length, docs.length) +
     S.inbox.clients.map((c) => item(c.id, shortName(c.name), must[c.id] || 0, docsBy[c.id] || 0)).join("");
   $$("#clients button").forEach((b) => (b.onclick = (e) => {
     S.client = b.dataset.id; S.focus = 0; renderAll();
@@ -835,11 +919,11 @@ function fadeClients() {
 function renderChecks() {
   const st = stepState(), ex = lastExport();
   const li = (ok, ic, a, b, cls = "") => `<li class="${ok ? "ok" : "no"} ${cls}"><span class="ci">${icon(ic, 17)}</span><span><b>${esc(a)}</b>${b ? `<small>${esc(b)}</small>` : ""}</span></li>`;
-  const sk = S.inbox.skipped?.length;
+  const sk = S.inbox.unread?.length;
   const read = st.running ? (S.job.status === "agent"
       ? li(false, "clock", t("chkAgent", { i: Math.min((S.job.agent_i || 0) + 1, S.job.agent_n || 0), n: S.job.agent_n || 0 }), t("chkReadSub"))
       : li(false, "clock", t("chkRun", { i: S.job.i || 0, n: S.job.n || st.n }), t("chkReadSub")))
-    : !st.s1 ? li(false, "clock", t("emptyTitle"), "")
+    : st.none ? li(false, "clock", t(sk ? "noneReadTitle" : "emptyTitle"), "")
     : !S.run ? li(false, "clock", t("chkNone"), t("chkReadSub"))
     : newDocs() ? li(false, "clock", t("chkNew"), t("chkReadSub"))
     : li(true, "check", t("chkReadOk"), sk ? t("chkReadSkip", { n: sk }) : "", sk ? "note" : "");
@@ -874,7 +958,10 @@ async function decideGroup(key) {
   if (!(await ask(t("gdTitle", { r: g.label }), html, t("gdGo", { n: list.length }), okWait))) return;
   const pick = $("#confirm input[name=gd]:checked")?.value;
   if (!pick) return;
-  decide(list.map((it) => it.doc_id), pick, t("toastGroup", { n: list.length, d: t("d_" + pick) }));
+  const go = FILES.includes(pick) ? list.filter((it) => !missingOf(it.doc_id).length) : list, left = list.length - go.length;
+  const more = left ? gap() + t("gdMissing", { n: left }) : "";
+  if (go.length) decide(go.map((it) => it.doc_id), pick, t("toastGroup", { n: go.length, d: t("d_" + pick) }) + (more && S.lang === "zh" ? "。" : more && ".") + more);
+  else toast(more.trim());
 }
 
 // ---------- all vouchers ----------
@@ -882,7 +969,7 @@ function renderDocs() {
   const docs = S.inbox.docs.filter((d) => (S.client === "ALL" || d.client_id === S.client) &&
     (!S.q || [clientName(d.client_id), d.client_id, d.doc_id].some((x) => String(x).toLowerCase().includes(S.q.toLowerCase()))));
   const byDoc = itemMap();
-  $("#docsSub").textContent = t("docsSub", { n: docs.length, m: new Set(docs.map((d) => d.client_id)).size });
+  $("#docsSub").textContent = S.inbox.problems?.length ? "" : t("docsSub", { n: docs.length, m: new Set(docs.map((d) => d.client_id)).size });
   $("#docGrid").innerHTML = docs.length ? docs.map((d) => {
     const it = byDoc.get(d.doc_id);
     const st = S.review.status?.[d.doc_id];
@@ -890,10 +977,10 @@ function renderDocs() {
     const label = it?.dec ? t("d_" + it.dec.decision) : ok ? t("agentShort") : st ? t("st_" + st) : "";
     const ex = it ? says(it.primary).v + (it.exs.length > 1 ? ` +${it.exs.length - 1}` : "") : ok ? agentChanges(dd.agent) : S.run ? t("noEx") : "";
     return `<button class="doc" data-open="${esc(d.doc_id)}">
-      <span class="thumb"><img src="img/${esc(d.image)}" alt="" loading="lazy"></span>
+      <span class="thumb"><img src="${esc(picUrl("img", d.image))}" alt="" loading="lazy"></span>
       <span class="dn"><i class="sdot ${!it ? (ok ? "a" : "n") : it.dec ? "d" : it.must ? "" : "w"}"></i>${esc(shortName(clientName(d.client_id)))}<span class="cid">${esc(d.client_id)}</span></span>
-      <span class="ds">${label ? `<b>${esc(label)}</b> · ` : ""}${esc(ex)}</span><span class="fn mono">${esc(d.doc_id)}</span></button>`;
-  }).join("") : `<p class="empty">${esc(S.q ? t("noMatch", { q: S.q }) : t("emptyTitle"))}</p>`;
+      <span class="ds">${label ? `<b>${esc(label)}</b> · ` : ""}${esc(ex)}</span><span class="fn mono">${esc(fileName(d.doc_id))}</span></button>`;
+  }).join("") : `<p class="empty">${esc(S.q ? t("noMatch", { q: S.q }) : t(S.inbox.problems?.length ? "boxBadTitle" : S.inbox.unread?.length ? "noneReadTitle" : "emptyTitle"))}</p>`;
   $$("#docGrid .doc").forEach((el) => (el.onclick = () => openDoc(el.dataset.open, null)));
 }
 
@@ -980,11 +1067,13 @@ function renderReview() {
   $("#viewPos").textContent = v.ids.length > 1 && k >= 0 ? t("pos", { k: k + 1, n: v.ids.length }) : "";
   $("#viewPrev").disabled = k <= 0; $("#viewNext").disabled = k < 0 || k >= v.ids.length - 1;
   const sep = S.lang === "zh" ? "・" : " · ";
-  $("#viewMeta").textContent = d.platform ? t("einvTitle") : [DOC_TYPE[S.lang]?.[f.doc_type] || f.doc_type, f.invoice_no, f.date, f.total != null ? `${t("f_total")} ${nt(f.total)}` : ""].filter(Boolean).join(sep);
-  $("#viewFile").textContent = d.platform ? "" : docId;
+  $("#viewMeta").textContent = d.platform ? t("einvTitle") : [showVal("doc_type", kindOf(d)), f.invoice_no, f.date, f.total != null ? `${t("f_total")} ${nt(f.total)}` : ""].filter(Boolean).join(sep);
+  const file = d.platform ? "" : fileName(docId);
+  // the bar is narrow: for a page of a PDF the page number matters more than the folder
+  $("#viewFile").textContent = S.inbox.docs.find((x) => x.doc_id === docId)?.pages ? file.split("/").pop() : file; $("#viewFile").title = file;
 
   // why it was held: a one-line verdict per reason; reason, law, evidence and what to check fold out
-  const held = heldFields(exs), asked = it && !it.dec ? askFields(exs) : new Set();
+  const held = heldFields(exs), asked = it && !it.dec ? askFields(exs, d) : new Set();
   const corr = d.corrections || {};
   // the amber mark: only on what this voucher still needs a person to compare; a corrected field is settled
   const askMark = (x) => (asked.has(x) && !corr[x] ? `<span class="flag"><i></i>${esc(t("askPaper"))}</span>` : "");
@@ -993,9 +1082,9 @@ function renderReview() {
     const cites = (e.citations || []).filter((c) => c.url || S.lang !== "zh" || /[一-鿿]/.test(c.label)).map((c) => c.url
       ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${icon("link", 13)}${esc(citeLabel(c))}</a>`
       : `<span>${esc(citeLabel(c))}</span>`).join("");
-    const evs = (e.evidence || []).map((x) => `<div class="evrow">${x.crop ? `<img src="out/${esc(x.crop)}" alt="">` : ""}<span class="k">${esc(t("f_" + x.field))}</span><span class="v">${esc(showVal(x.field, x.value))}</span>${askMark(x.field)}</div>`).join("");
+    const evs = (e.evidence || []).map((x) => `<div class="evrow">${x.crop ? `<img src="${esc(picUrl("out", x.crop))}" alt="">` : ""}<span class="k">${esc(t("f_" + x.field))}</span><span class="v">${esc(showVal(x.field, x.value))}</span>${askMark(x.field)}</div>`).join("");
     const rel = e.related_docs?.length ? `<div class="rel"><span class="k">${esc(t("sameVoucher"))}</span>${e.related_docs.map((r) => {
-      const rd = docById(r); return `<button class="relbtn" data-open="${esc(r)}">${rd ? `<img src="img/${esc(rd.image)}" alt="">` : ""}<span class="mono">${esc(r)}</span></button>`;
+      const rd = docById(r); return `<button class="relbtn" data-open="${esc(r)}">${rd ? `<img src="${esc(picUrl("img", rd.image))}" alt="">` : ""}<span class="mono">${esc(fileName(r))}</span></button>`;
     }).join("")}</div>` : "";
     const st = R.line || stake(e, it || {}), pair = unsureDup(e);       // a possible duplicate: the other photo is one click away
     const dl = `<dl><dt>${esc(t("dWhy"))}</dt><dd>${S.lang === "zh" && R.why ? esc(R.why) : `<b>${esc(e.title)}</b><br>${esc(e.message)}`}</dd>
@@ -1012,7 +1101,7 @@ function renderReview() {
   const A = d.agent, aok = agentOk(d);
   $("#viewEx").innerHTML = exs.length
     ? `<div class="lbl"><i class="sdot ${it.must ? "" : "w"}"></i>${esc(it.must ? t("whyMust") : t("whyLook"))}</div>` + exs.map(block).join("")
-      + (it.paper && !it.dec ? `<p class="paperhint">${icon("receipt", 14)}<span>${esc(asked.size ? t("paperHint") : t("paperHintDup"))}${exs.some((e) => e.rule_id === "UBN_CHECKSUM") ? gap() + esc(t("paperHintUbn")) : ""}</span></p>` : "")
+      + (it.paper && !it.dec ? `<p class="paperhint">${icon("receipt", 14)}<span>${esc(missingOf(docId).some((x) => x !== "tax_type") ? t("paperHintNeed") : asked.size ? t("paperHint") : t("paperHintDup"))}${exs.some((e) => e.rule_id === "UBN_CHECKSUM" || badCheckDigit(e)) ? gap() + esc(t("paperHintUbn")) : ""}</span></p>` : "")
     : aok ? `<div class="lbl"><i class="sdot a"></i>${esc(t("agHeldWas"))}</div><ul class="agwas">${(A.held_exceptions || []).map((e) =>
         `<li><s>${esc(ruleVerdict(e.rule_id))}</s>${(e.evidence_fields || []).length ? `<small>${esc(e.evidence_fields.map((x) => t("f_" + x)).join(S.lang === "zh" ? "、" : ", "))}</small>` : ""}</li>`).join("")}</ul>
         <div class="verdict agv">${icon("check", 16)}<span>${esc(t("agSumVerified"))}</span></div>`
@@ -1047,19 +1136,20 @@ function renderReview() {
   $("#undoOne") && ($("#undoOne").onclick = () => decide([docId], "undo", t("toastOne", { c: shortName(clientName(d.client_id)), d: t("taken") })));
 
   // what was read: the fields this voucher was held for come first, tinted
-  const key = keyFields(exs, d), top = new Set([...askFields(exs), ...key]);
+  const key = keyFields(exs, d), top = new Set([...askFields(exs, d), ...key]), need = needFields(d);
   const p = d.provenance || {};
-  const keys = (S.allFields ? FIELD_KEYS : FIELD_CORE.concat(FIELD_KEYS.filter((x) => !FIELD_CORE.includes(x) && top.has(x) && f[x] != null)))
+  // a file nobody could read has only what a person types: every field that can be typed, the type first
+  const keys = (S.allFields ? FIELD_KEYS : d.read_failed ? FIELD_KEYS.filter((x) => EDITABLE.includes(x)) : FIELD_CORE.concat(FIELD_KEYS.filter((x) => !FIELD_CORE.includes(x) && top.has(x) && f[x] != null)))
     .slice().sort((a, b) => top.has(b) - top.has(a));
   const rows = d.fields ? keys.map((x) => {
-    const val = showVal(x, f[x]), has = val !== "";
+    const val = showVal(x, x === "doc_type" ? kindOf(d) : f[x]), has = val !== "";
     const c = corr[x];
     // a value the agent proposed and code verified: changed (first reading struck through) or confirmed as read
     const acc = !c && aok && A.checks?.[x]?.accepted ? A.checks[x] : null;
     const ac = acc && String(acc.old ?? "") !== String(acc.value ?? "") ? acc : null;
     const flag = c ? `<span class="ptag" title="${esc(t("fCorrectedTip", { who: c.user || "", old: fmtVal(x, c.old) }))}">${icon("userCheck", 12)}${esc(t("fCorrected"))}</span>`
       : acc ? `<span class="ptag ag" title="${esc(t(ac ? "fAgentTip" : "fAgentTipSame", { old: fmtVal(x, acc.old), v: fmtVal(x, acc.value), ev: (acc.evidence || []).map((e) => t("agEvS_" + e)).join(S.lang === "zh" ? "、" : ", ") }))}">${icon("bot", 12)}${esc(t("fAgent"))}</span>`
-      : askMark(x);
+      : need.includes(x) && !has ? `<span class="flag"><i></i>${esc(t("fNeed"))}</span>` : askMark(x);
     // read once, but not what this voucher was held for: said in the tooltip only
     const once = has && p[x] && !provOk(x, p[x], held) && !flag ? t("readOnceTip") : "";
     const shown = has ? esc(val) : '<span class="muted">—</span>';
@@ -1067,8 +1157,11 @@ function renderReview() {
     const was = !o ? "" : o.old == null || o.old === "" ? `<span class="was none">${esc(t("fWasNone"))}</span>`
       : `<s class="was" title="${esc(t("fWas"))}">${esc(fmtVal(x, o.old))}</s>`;
     if (S.editing?.doc === docId && S.editing.field === x) {
+      const aria = esc(t("fInputAria", { f: t("f_" + x) })), types = DOC_TYPE[S.lang];
+      const box = x !== "doc_type" ? `<input class="mono" name="v" value="${esc(S.editing.value)}" aria-label="${aria}" spellcheck="false">`
+        : `<select name="v" aria-label="${aria}">${types[S.editing.value] ? "" : `<option value="" disabled selected>${esc(t("fPickType"))}</option>`}${Object.keys(types).map((k) => `<option value="${k}"${k === S.editing.value ? " selected" : ""}>${esc(types[k])}</option>`).join("")}</select>`;
       return `<tr class="editing ${top.has(x) ? "key" : ""}"><td>${esc(t("f_" + x))}</td><td><form class="fedit" data-f="${x}" autocomplete="off">
-        <input class="mono" name="v" value="${esc(S.editing.value)}" aria-label="${esc(t("fInputAria", { f: t("f_" + x) }))}" spellcheck="false">
+        ${box}
         <button class="btn sm primary" type="submit">${esc(t("fSave"))}${kbd("Enter")}</button><button class="btn sm ghost" type="button" data-cancel>${esc(t("fCancel"))}${kbd("Esc")}</button>
         <div class="ferr" role="alert">${esc(S.editing.err || "")}</div></form></td></tr>`;
     }
@@ -1078,17 +1171,24 @@ function renderReview() {
     return `<tr class="${top.has(x) ? "key" : ""}${o ? " corrected" : ""}"><td>${esc(t("f_" + x))}</td><td>${cell}</td></tr>`;
   }).join("") : `<tr><td class="muted">${esc(t(d.platform ? "einvFields" : "notRead"))}</td></tr>`;
   $("#viewFields").innerHTML = rows;
-  $("#editHint").textContent = d.fields && !d.platform && !S.demo ? t("editHint") : "";
+  const again = !d.platform && !S.job && S.run && canCheck() && !noRun() && S.inbox.docs.some((x) => x.doc_id === docId);
+  $("#editHint").innerHTML = (d.fields && !d.platform && !S.demo ? `<span>${esc(t("editHint"))}</span>` : "")
+    + (again ? `<button class="linkbtn" id="rereadBtn" title="${esc(t("rereadOneTip"))}">${esc(t("rereadOne"))}</button>` : "");
+  if (again) $("#rereadBtn").onclick = () => { closeReview(); go("queue"); S.back = docId; startRun({ live: true, reread: docId }); };
   $$("#viewFields [data-edit]").forEach((b) => (b.onclick = () => startEdit(b.dataset.edit)));
   $$("#viewFields [data-revert]").forEach((b) => (b.onclick = () => photoReady() && saveField(b.dataset.revert, null, true)));
   const fe = $("#viewFields form.fedit");
   if (fe) {
-    const inp = $("input", fe);
+    const inp = $("[name=v]", fe);
     fe.onsubmit = (ev) => { ev.preventDefault(); saveField(fe.dataset.f, inp.value); };
     $("[data-cancel]", fe).onclick = cancelEdit;
-    inp.onkeydown = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancelEdit(); } };
+    inp.onkeydown = (ev) => {
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancelEdit(); }
+      // a list does not submit its form on Enter by itself
+      if (ev.key === "Enter" && inp.tagName === "SELECT" && inp.value) { ev.preventDefault(); saveField(fe.dataset.f, inp.value); }
+    };
     inp.oninput = () => { S.editing.value = inp.value; };
-    if (document.activeElement !== inp) { inp.focus(); inp.select(); }
+    if (document.activeElement !== inp) { inp.focus(); inp.select?.(); }
   }
   $("#fieldToggle").textContent = S.allFields ? t("showKey") : t("showAll");
   $("#fieldToggle").hidden = !d.fields;
@@ -1100,7 +1200,7 @@ function renderReview() {
   $("#viewNoImg").hidden = !d.platform;
   $("#viewNoImg").innerHTML = d.platform ? `${icon("receipt", 28)}<b>${esc(t("einvTitle"))}</b><p>${esc(t("einvNoPhoto"))}</p>` : "";
   $("#zOrig").hidden = !!d.platform;
-  if (!d.platform) $("#zOrig").href = `img/${d.image}`;
+  if (!d.platform) $("#zOrig").href = picUrl("img", d.image);
   showPhoto();
 }
 // ---- the photo of the voucher on screen: one <img> per file, put in as a whole, so the photo beside the fields is
@@ -1112,7 +1212,7 @@ function photo(image) {
     im = new Image();
     im.id = "viewImg"; im.decoding = "sync";
     im.onload = im.onerror = () => { if ($("#viewImg") === im && S.view) showPhoto(); };
-    im.src = `img/${image}`;
+    im.src = picUrl("img", image);
     photos.set(image, im);
   }
   return im;
@@ -1122,14 +1222,15 @@ function showPhoto() {
   const im = d.platform ? null : photo(d.image);
   v.photo = !im || (im.complete && im.naturalWidth) ? "on" : im.complete ? "fail" : "wait";
   if (im && $("#viewImg") !== im) { clearBoxes(); $("#viewImg").replaceWith(im); im.alt = d.doc_id; }
-  const on = v.photo === "on", note = $("#photoNote");
+  const on = v.photo === "on", note = $("#photoNote"), unread = v.photo === "fail" && !!d.read_failed;
   $("#paper").hidden = !im || !on;
-  $("#viewDecide").classList.toggle("wait", !on);
+  $("#viewDecide").classList.toggle("wait", !on && !unread);
   note.hidden = on;
   note.innerHTML = on ? "" : v.photo === "wait" ? `<p class="soon">${esc(t("photoLoading"))}</p>`
-    : `${icon("alert", 28)}<b>${esc(t("photoFail"))}</b><button class="btn ghost" id="photoRetry">${icon("refresh", 15)}<span>${esc(t("photoRetry"))}</span></button><p>${esc(t("photoFailHelp"))}</p>`;
+    : `${icon("alert", 28)}<b>${esc(t("photoFail"))}</b><button class="btn ghost" id="photoRetry">${icon("refresh", 15)}<span>${esc(t("photoRetry"))}</span></button><p>${esc(t(unread ? "photoFailUnread" : "photoFailHelp"))}</p>`;
   if (v.photo === "fail") $("#photoRetry").onclick = () => { photos.delete(d.image); showPhoto(); };
   dropBoxes(d.doc_id);
+  if (v.need && (on || unread)) { const n = v.need; v.need = null; askMissing(n); }
   if (!im || !on) return;
   layoutPaper();
   drawBoxes(d, exs, keyFields(exs, d));
@@ -1140,8 +1241,9 @@ function showPhoto() {
   if (next?.image) photo(next.image);
   askBoxes(v, next?.doc_id);
 }
+// a file nobody can open has no photo to wait for: a person types it in from the paper in hand
 function photoReady() {
-  if (S.view?.photo === "on") return true;
+  if (S.view?.photo === "on" || (S.view?.photo === "fail" && viewDoc().d.read_failed)) return true;
   toast(t("photoWait"));
   return false;
 }
@@ -1393,7 +1495,7 @@ function startEdit(field) {
   if (S.demo) { toast(t("demoNoEdit")); return; }
   const { d } = viewDoc();
   if (!d?.fields || d.platform || !EDITABLE.includes(field)) return;
-  const v = d.fields[field];
+  const v = field === "doc_type" ? kindOf(d) : d.fields[field];
   S.editing = { doc: d.doc_id, field, value: v == null ? "" : AMOUNT.includes(field) ? Number(v).toLocaleString("en-US") : String(v), err: "" };
   renderReview();
 }
@@ -1402,10 +1504,19 @@ function cancelEdit() {
   S.editing = null; renderReview();
   if (f) $(`#viewFields [data-edit="${f}"]`)?.focus();
 }
+// a voucher with a field missing cannot be filed: say which, and open the first one
+const needText = (need) => t(need.every((f) => f === "tax_type") ? "dErr_zero_tax" : "dErr_missing_fields",
+  { f: need.filter((f) => f !== "tax_type").map((f) => t("f_" + f)).join(S.lang === "zh" ? "、" : ", ") });
+function askMissing(need) {
+  const { d, exs } = viewDoc();
+  if (S.demo) { toast(needText(need)); return; }          // nothing can be corrected there
+  startEdit(fixField(d, exs));
+  if (S.editing) { S.editing.err = needText(need); renderReview(); }
+}
 async function saveField(field, value, revert) {
   const { d } = viewDoc();
   if (!d || !S.runId) return;
-  const before = d.fields[field];
+  const before = field === "doc_type" ? kindOf(d) : d.fields[field], missed = needFields(d).includes(field);
   let r;
   try {
     r = await post("api/correct", revert ? { run: S.runId, doc_id: d.doc_id, field, revert: true } : { run: S.runId, doc_id: d.doc_id, field, value });
@@ -1420,7 +1531,10 @@ async function saveField(field, value, revert) {
   await loadRun(S.runId);
   const label = t("f_" + field);
   toast(revert ? t("fReverted", { f: label, v: fmtVal(field, r.value) }) : t("fSaved", { f: label, v: fmtVal(field, r.value) }), undoLast);
-  $(`#viewFields [data-edit="${field}"]`)?.focus();
+  // one missing field filled in: on to the next one, so a voucher nobody could read is typed in one go
+  const now = S.view?.docId === d.doc_id && viewDoc(), next = missed && now && needFields(now.d).length ? fixField(now.d, now.exs) : null;
+  if (next && next !== field) startEdit(next);
+  else $(`#viewFields [data-edit="${field}"]`)?.focus();
 }
 
 function toggleFields() { S.allFields = !S.allFields; renderReview(); }
@@ -1429,8 +1543,10 @@ async function decideInViewer(dec) {
   if (!v) return;
   const it = itemMap().get(v.docId);
   if (!it || it.dec || !photoReady()) return;
+  const need = FILES.includes(dec) ? missingOf(v.docId) : [];
+  if (need.length) { askMissing(need); return; }
   // amounts that do not add up go into the tax file only after one more question; the safe answer has the focus
-  const off = ["confirm", "nondeductible"].includes(dec) && it.exs.find((e) => e.rule_id === "AMOUNT_MISMATCH");
+  const off = FILES.includes(dec) && it.exs.find((e) => e.rule_id === "AMOUNT_MISMATCH");
   if (off && !(await ask(says(off).v, `<p>${esc(says(off).line)}</p><p>${esc(t("amAsk"))}</p>`, t("amGo"), () => $("#cfCancel").focus(), t("amBack")))) {
     startEdit(fixField(viewDoc().d, it.exs));
     return;
@@ -1584,12 +1700,24 @@ function ask(title, html, okLabel, setup, cancelLabel) {
 }
 async function confirmRun() {
   if (S.demo) { toast(t("demoNoRun")); return; }
-  const n = S.inbox.docs.length;
+  await loadFiles();                                    // files may have been added since the page was opened
+  if (S.inbox.problems?.length) return;
+  const n = S.inbox.docs.length, more = newDocs();
   const per = S.run?.summary?.mean_read_s && S.runId?.endsWith("-live") ? S.run.summary.mean_read_s : null;
-  const html = `<p>${t("confirmRunBody", { n, m: S.inbox.clients.length })}</p>` +
-    (per ? `<p>${t("confirmRunEta", { min: Math.max(1, Math.ceil((n * per) / 60)), s: per })}</p>` : "") +
+  const eta = (k) => (per && k ? t("confirmRunEta", { min: Math.max(1, Math.ceil((k * per) / 60)), s: per }) : "");
+  const html = `<p>${t("confirmRunBody", { n, m: S.inbox.clients.length })}</p>` + (eta(more) ? `<p>${t("newDocsTitle", { n: more })}${S.lang === "zh" ? "，" : ": "}${eta(more)}</p>` : "") +
+    (S.run || S.interrupted[0] ? `<div class="gdpick one"><label><input type="checkbox" id="rereadAll"><span><b>${esc(t("rereadAll"))}</b><small>${esc(t("rereadAllTip") + gap() + eta(n))}</small></span></label></div>` : "") +
     `<p class="muted">${t("confirmRunLeave")}</p>`;
-  if (await ask(t("confirmRunTitle"), html, t("start"))) startRun({ live: true });
+  if (!(await ask(t("confirmRunTitle"), html, t("start")))) return;
+  startRun({ live: true, ...(html.includes('id="rereadAll"') && $("#rereadAll").checked ? { reread: true } : {}) });
+}
+async function loadFiles() {
+  try { S.inbox = await j(`api/inbox?set=${encodeURIComponent(S.set)}`); } catch (e) { return; }
+  renderAll();
+}
+async function stopRun() {
+  try { S.job = await post("api/stop", { set: S.set }); renderOverview(); }
+  catch (e) { toast(said(e.body) || e.message); }
 }
 async function startRun(opt) {
   S.jobEnd = null;
@@ -1598,7 +1726,7 @@ async function startRun(opt) {
     followJob(job);
   } catch (e) {
     if (e.status === 409 && e.body?.job) followJob(e.body.job);   // already running: join it
-    else toast(e.message);
+    else { toast(said(e.body) || e.message); if (e.body?.problems) loadFiles(); }
   }
 }
 async function checkJobs() {
@@ -1634,12 +1762,17 @@ async function followJob(job) {
       S.job = null; following = null; S.jobEnd = s;
       const runs = await j("api/runs");
       S.runs = runs.filter((r) => r.startsWith(S.set + "-"));
+      await loadFiles();
       await loadRun(s.run_id); status();
       S.jobEnd = s; renderAll();
+      // the one voucher that was read again: back to it, unless the person went on to something else
+      const back = S.back; S.back = null;
+      if (back && s.reread === back && S.screen === "queue") openDoc(back, "todo");
       return;
     }
-    if (s.status === "error") {
-      S.job = null; following = null; S.jobEnd = s; await checkJobs(); return;
+    if (s.status === "error" || s.status === "stopped") {
+      S.job = null; following = null; S.back = null; S.jobEnd = s.status === "error" ? s : null;
+      status(); await checkJobs(); return;
     }
     if (S.screen === "queue") { renderOverview(); renderChecks(); }
   }
@@ -1653,7 +1786,8 @@ function exportCounts() {
     const d = decided[doc]?.decision;
     if (d === "exclude") c.exclude++;
     else if (d === "defer") c.defer++;
-    else if (st === "NOT_IN_FILE" || (d && docById(doc)?.read_failed)) c.notin++;   // no input line, whatever was decided (export.py apply_review)
+    else if (st === "NOT_IN_FILE") c.notin++;                                       // no input line, whatever was decided
+    else if (d && missingOf(doc).length) c.hold++;                                  // export.py apply_review
     else if (d === "nondeductible") { c.ready++; c.nonded++; }
     else if (d === "confirm" || st === "READY") c.ready++;
     else if (st === "HOLD") c.hold++;
@@ -1673,36 +1807,35 @@ async function confirmExport() {
   const ex = lastExport();
   // a locked export on a sample inbox offers demo mode, so the end of the flow can be seen without a record
   const demoOffer = p && !S.demo && canDemo() ? `<p class="demooffer">${icon("flask", 14)}<span>${esc(t("demoOffer"))}</span><button type="button" class="btn ghost sm" id="demoFromExp">${esc(t("demoStart"))}</button></p>` : "";
+  const pick = !p && !S.demo;        // the real file: Excel, or a CSV for a program that asks for one
   const html = `<table class="counts">${countRows(c)}</table>
     ${p ? `<p class="lockline">${icon("lock", 14)}${esc(t("expLocked", { n: p }))}</p>` : `<p class="muted">${t(S.demo ? "expNoteDemo" : "expNote")}</p>`}
     ${demoOffer}
     ${ex && !S.demo ? `<p class="warnline">${esc(t("expAgain", { who: ex.user, when: ago(tsMs(ex.ts)) }))}</p>` : ""}
+    ${pick ? `<p class="muted"><button type="button" class="linkbtn" id="expCsv">${esc(t("expCsv"))}</button> ${esc(t("expCsvWhy"))}</p>` : ""}
     ${S.demo ? "" : `<p><a class="dl2" href="api/export-summary?run=${encodeURIComponent(S.runId)}">${icon("download", 14)}${t("expSummary")}</a></p>`}`;
+  let kind = "xlsx";
   const setup = (dlg) => {
     const b = $("#demoFromExp", dlg);
     if (b) b.onclick = () => { dlg.close("cancel"); startDemo(); };
+    if (pick) $("#expCsv").onclick = () => { kind = "csv"; dlg.close("ok"); };
     (p ? $("#cfCancel") : $("#cfOk")).focus();
   };
-  if (!(await ask(t(S.demo ? "confirmExpTitleDemo" : "confirmExpTitle"), html, p ? null : t(S.demo ? "expGoDemo" : "expGo"), setup))) return;
+  if (!(await ask(t(S.demo ? "confirmExpTitleDemo" : "confirmExpTitle"), html, p ? null : t(S.demo ? "expGoDemo" : "expXlsx"), setup))) return;
   if (S.demo) return demoExport();
-  return realExport();
+  return realExport(kind);
 }
 // the real export: the server writes it to the review log; the file is saved here and the result screen shows it
-async function realExport() {
+async function realExport(kind) {
   const run = S.runId;
   let r;
-  try { r = await fetch(`api/export?run=${encodeURIComponent(run)}${um()}`); } catch (e) { setOffline(true); toast(t("expFail")); return; }
-  setOffline(false);
-  if (r.status === 401) { await login(); return realExport(); }
-  if (!r.ok) { let b = {}; try { b = await r.json(); } catch (e) { /* not JSON */ } toast(b.error || t("expFail")); return; }
-  const csv = await r.text();
-  const name = (/filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "") || [])[1] || `ledger_room_${run}_media.csv`;
-  const media = { name, csv };
-  saveFile(media);
+  try { r = await j(`api/export?run=${encodeURIComponent(run)}&format=both${um()}`); } catch (e) { toast(said(e.body) || t("expFail")); return; }
+  saveFile(r[kind]);
   await loadReview();
   const ex = lastExport();
-  showResult({ demo: false, run, counts: exportCounts(), media,
-    files: [media, { name: `ledger_room_${run}_401_summary.csv`, href: `api/export-summary?run=${encodeURIComponent(run)}` }],
+  showResult({ demo: false, run, counts: exportCounts(), media: r.csv,
+    files: [{ ...r.xlsx, note: "resXlsxNote" }, { ...r.csv, note: "resMediaNote" },
+      { name: `ledger_room_${run}_401_summary.csv`, href: `api/export-summary?run=${encodeURIComponent(run)}`, note: "resSummaryNote" }],
     who: ex?.user || S.me?.user || "", ts: ex?.ts || new Date().toISOString() });
 }
 
@@ -1737,15 +1870,16 @@ function restartDemo() {
   renderAll();
 }
 // every voucher still waiting that has a suggestion gets it (in this tab only); Z takes them all back.
-// The ones that need the paper stay for the person
-function demoFill() {
-  const list = undecided().filter((it) => it.suggest);
+// The ones that need the paper stay for the person, or go to the next period so the demo can reach the export
+const demoFill = () => demoDecide(undecided().filter((it) => it.suggest), (it) => it.suggest, "demoFilled");
+const demoDefer = () => demoDecide(undecided(), () => "defer", "demoDeferred");
+function demoDecide(list, pick, msg) {
   if (!list.length) return;
   const at = Date.now();
   const prev = list.map((it) => ({ id: it.doc_id, d: null }));
-  list.forEach((it) => applyDemo(it.doc_id, it.suggest, at));
+  list.forEach((it) => applyDemo(it.doc_id, pick(it), at));
   S.last = { run: S.runId, prev, demo: true };
-  toast(t("demoFilled", { n: list.length }), undoLast);
+  toast(t(msg, { n: list.length }), undoLast);
   if (S.screen === "review") closeReview(); else renderAll();
 }
 function renderDemo() {
@@ -1756,8 +1890,9 @@ function renderDemo() {
   if (!S.demo) { bar.innerHTML = ""; return; }
   const m = undecided().filter((it) => it.paper).length, n = undecided().length - m;
   bar.innerHTML = `${icon("flask", 15)}<b>${esc(t("demoTitle"))}</b><span class="dtxt">${esc(t("demoLine"))}</span><span class="sp"></span>
-    ${n ? `<button class="btn sm ghost" id="demoFill">${esc(t(m ? "demoFillPaper" : "demoFill", { n, m }))}</button>` : m ? `<span class="dleft">${esc(t("demoPaperLeft", { m }))}</span>` : ""}<button class="btn sm ghost" id="demoEnd">${esc(t(S.me?.booth ? "gNextOne" : "demoEnd"))}</button>`;
+    ${n ? `<button class="btn sm ghost" id="demoFill">${esc(t(m ? "demoFillPaper" : "demoFill", { n, m }))}</button>` : m ? `<span class="dleft">${esc(t("demoPaperLeft", { m }))}</span><button class="btn sm ghost" id="demoDefer">${esc(t("demoDefer", { m }))}</button>` : ""}<button class="btn sm ghost" id="demoEnd">${esc(t(S.me?.booth ? "gNextOne" : "demoEnd"))}</button>`;
   $("#demoFill") && ($("#demoFill").onclick = demoFill);
+  $("#demoDefer") && ($("#demoDefer").onclick = demoDefer);
   $("#demoEnd").onclick = endDemo;
 }
 async function demoExport() {
@@ -1768,13 +1903,14 @@ async function demoExport() {
   if (S.runId !== run || !S.demo) return;
   const ts = new Date().toISOString();
   S.review.exports = [{ user: t("demoUser"), ts, counts: r.counts, demo: true }];
-  showResult({ demo: true, run, counts: exportCounts(), media: r.media, files: [r.media, r.summary], who: t("demoUser"), ts });
+  showResult({ demo: true, run, counts: exportCounts(), media: r.media, files: [{ ...r.media, note: "resMediaNote" }, { ...r.summary, note: "resSummaryNote" }], who: t("demoUser"), ts });
 }
 
 // ---------- the result screen: the end of the flow ----------
 function saveFile(f) {
   if (f.href) { location.href = f.href; return; }
-  const blob = new Blob(["\ufeff" + String(f.csv || "").replace(/^\ufeff/, "")], { type: "text/csv;charset=utf-8" });
+  const blob = f.b64 ? new Blob([Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0))], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })
+    : new Blob(["\ufeff" + String(f.csv || "").replace(/^\ufeff/, "")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = f.name;
   document.body.appendChild(a); a.click(); a.remove();
@@ -1820,11 +1956,11 @@ function renderResult() {
   $("#resAgain") && ($("#resAgain").onclick = restartDemo);
   $("#resLog") && ($("#resLog").onclick = () => go("log"));
   $("#resBack").onclick = () => go("queue");
-  const kb = (f) => (f.csv ? Math.max(1, Math.round(new Blob([f.csv]).size / 1024)) : null);
+  const kb = (f) => (f.csv || f.b64 ? Math.max(1, Math.round((f.b64 ? f.b64.length * 0.75 : new Blob([f.csv]).size) / 1024)) : null);
   const lines = (f) => (f.csv ? parseCsv(f.csv).filter((x) => x.length > 1).length - 1 : null);
   $("#resFiles").innerHTML = r.files.map((f, k) => {
     const meta = [lines(f) != null ? t("resLines", { n: lines(f) }) : "", kb(f) ? `${kb(f)} KB` : ""].filter(Boolean).join(S.lang === "zh" ? "・" : " · ");
-    return `<li>${icon("fileText", 18)}<div class="grow"><b class="ftitle">${esc(k ? t("resSummaryNote") : t("resMediaNote"))}</b><div class="fmeta">${esc(meta)}</div></div>
+    return `<li>${icon("fileText", 18)}<div class="grow"><b class="ftitle">${esc(t(f.note))}</b><div class="fmeta">${esc(meta)}</div></div>
       <button class="btn ghost sm" data-file="${k}">${icon("download", 14)}<span>${esc(t("resDownload"))}</span></button><div class="fname mono">${esc(f.name)}</div></li>`;
   }).join("");
   $$("#resFiles [data-file]").forEach((b) => (b.onclick = () => saveFile(r.files[+b.dataset.file])));

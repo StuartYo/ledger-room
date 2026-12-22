@@ -70,12 +70,16 @@ The primary action is ink (`--accent`), not the accent blue, so the blue keeps m
 - Overview: one line saying what the product is, the title (how many need a decision), the strip of one cell per
   voucher with the counts under it, the queue table and the side column. The page has one set of counts: read = must
   decide + worth a look + no problem + decided. The model, the operator and the reading method are on the log page.
+- Above the strip, a card appears only when something needs doing outside the page: files that cannot be read, a setting
+  to fix, the model still loading or missing. It says what is wrong first, then what to do. After a check it folds to one
+  line. The model card never shows in the demo or at the booth.
 - Review: list, voucher image, decision panel. At 1366 and 1440 the list folds to 112 px and still names each
   voucher (client code, last four digits, amount). The four decision keys are two by two at every width, each with
   the line that says what it does; a second reason folds to one line. The fields the voucher was held for come first,
   tinted, and are in view without scrolling; the rest scroll.
 - The photo and the fields always belong to the same voucher: until its photo is on screen a voucher cannot be decided
-  or corrected. A voucher that has to be compared with the paper has no suggested key; Enter opens the field to correct.
+  or corrected. The exception is a file nobody can open: it is typed in from the paper itself. A voucher that has to be
+  compared with the paper, or that misses a field it needs to be filed, has no suggested key; Enter opens the field to correct.
 - "Before you export" shows only the next step on windows up to 820 px high.
 - The end of the flow is a result screen: files, counts, the file's lines, next steps. The counts are the ones in the file.
 - Checked at 1366 x 768 and 1920 x 1080, in Chinese and English.

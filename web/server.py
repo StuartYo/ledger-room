@@ -19,6 +19,7 @@ Access control (bookkeepers' safeguard regulation Arts. 15, 17 and 19):
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
 import errno
 import http.client
@@ -278,6 +279,12 @@ def inboxes() -> list[dict]:
                     "name": {"zh": nm.get("zh") or p.name, "en": nm.get("en") or p.name}})
     order = list(names)
     return sorted(out, key=lambda b: order.index(b["set"]) if b["set"] in order else len(order))
+
+
+def can_open_folder() -> bool:
+    """Whether the page may ask for a folder in the file explorer: it opens on this computer, so only when the person at
+    the page is the person at this computer."""
+    return CFG["local"] and not CFG["booth"] and not CFG.get("proxy_hosts") and hasattr(os, "startfile")
 
 
 def run_is_synthetic(run: str, result: dict) -> bool:
@@ -831,7 +838,8 @@ class H(BaseHTTPRequestHandler):
             me = self._session()
             tz = server_utc_offset_s()   # run ids carry the server's local time; the page needs this to show "x min ago"
             return self._json({"user": me["user"], "role": me["role"], "local": CFG["local"], "tz_offset_s": tz,
-                               "can_unmask": privacy.can_unmask(me["role"]), "booth": CFG["booth"]} if me else
+                               "can_unmask": privacy.can_unmask(me["role"]), "booth": CFG["booth"],
+                               "open_folder": can_open_folder()} if me else
                               {"user": None, "local": CFG["local"], "tz_offset_s": tz})
         if path.startswith("/img/"):    # receipt images only: not clients.json, not data/out (results, logs, cache)
             p = self._picture(path[len("/img/"):])
@@ -924,7 +932,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/export":
             run = q.get("run", "")
             clear = q.get("unmask") == "1" and self._unmasked(s, run)
-            fmt = "xlsx" if q.get("format") == "xlsx" else "csv"
+            fmt = q.get("format") if q.get("format") in ("xlsx", "both") else "csv"
             oplog("export_media_csv", user=s["user"], run_id=run, ip=self._ip(), masked=not clear, format=fmt)
             rp = self._inside(OUT / "runs" / run / "result.json", OUT / "runs")
             result = json.loads(rp.read_text(encoding="utf-8")) if rp is not None else {}
@@ -944,6 +952,10 @@ class H(BaseHTTPRequestHandler):
                                     filed=period_check.export_record(result, review))
                 if not clear:
                     text = privacy.mask_csv(text, privacy.personal_names(result))
+                if fmt == "both":       # the page saves one and shows the lines of the other: one export, one entry on record
+                    name = f"ledger_room_{run}_media_reviewed{'' if clear else '_masked'}"
+                    return self._json({"csv": {"name": name + ".csv", "csv": text}, "xlsx": {
+                        "name": name + ".xlsx", "b64": base64.b64encode(voucher_export.csv_as_xlsx(text)).decode("ascii")}})
                 b = voucher_export.csv_as_xlsx(text) if fmt == "xlsx" else text.encode("utf-8")
                 name = f"ledger_room_{run}_media_reviewed{'' if clear else '_masked'}.{fmt}"
                 ctype = voucher_export.XLSX_TYPE if fmt == "xlsx" else "text/csv; charset=utf-8"
@@ -1286,6 +1298,16 @@ class H(BaseHTTPRequestHandler):
             return self._json({"ok": True, "doc_id": doc, "decision": decision, "user": s["user"]})
         if path == "/api/demo-export":
             return self._demo_export(body, s)
+        if path == "/api/open-folder":
+            st = str(body.get("set", ""))
+            if not can_open_folder() or st not in {i["set"] for i in inboxes()}:
+                return self._json({"error": "not allowed here"}, 403)
+            try:
+                (DATA / st / "clients").mkdir(exist_ok=True)
+                os.startfile(DATA / st / "clients")
+            except OSError as e:
+                return self._json({"error": f"資料夾打不開：{e}", "error_en": f"The folder could not be opened: {e}"}, 500)
+            return self._json({"ok": True})
         if path == "/api/correct":
             return self._correct(body, s)
         if path == "/api/agent-override":

@@ -131,7 +131,18 @@ kbd + kbd { margin-left: 3px; }
 .lede b { color: var(--text); font-weight: 600; }
 .titlerow p { color: var(--muted); margin-top: 4px; font-size: 14px; }
 .titlerow p b { color: var(--text); font-weight: 600; }
-.errraw pre { max-height: 96px; margin-top: 4px; padding: 8px 12px; overflow: auto; white-space: pre-wrap; background: var(--raised); border-radius: var(--r-ctl); color: var(--text-2); }
+/* above the strip: files nobody can read, a setting to fix, the model; what is wrong first, then what to do */
+.notes { flex: none; display: flex; flex-direction: column; gap: 8px; }
+.notes:empty { display: none; }
+.notes .note { padding: 8px var(--pad); font-size: var(--fs-meta); color: var(--text-2); }
+.notes .note .nh { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.notes .note .nh > .ic { color: var(--amber); }
+.notes .note .nh.soft > .ic { color: var(--muted); }
+.notes .note b { color: var(--text); font-weight: 600; }
+.notes .note .nh b { font-size: var(--fs-body); }
+.notes .note ul { list-style: none; max-height: 24vh; overflow: auto; }
+.notes .note li { padding: 6px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.notes .note .unread li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 7fr); gap: 2px 24px; }
 .period { flex: none; padding: 18px var(--pad) 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 32px; align-items: center; }
 .strip { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .cells { display: grid; gap: 3px; height: 28px; }
@@ -406,13 +417,15 @@ details dd b { color: var(--text); font-weight: 500; }
 .fields tr.corrected td:first-child { color: var(--text); }
 .fields tr.editing td { padding: 8px 0; }
 .fedit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.fedit input { height: 30px; flex: 1 1 96px; width: 96px; max-width: 150px; padding: 0 8px; border: 1px solid var(--hue); border-radius: var(--r-ctl); background: var(--surface); outline: 0;
+.fedit :is(input, select) { height: 30px; flex: 1 1 96px; width: 96px; max-width: 150px; padding: 0 8px; border: 1px solid var(--hue); border-radius: var(--r-ctl); background: var(--surface); outline: 0;
   box-shadow: 0 0 0 3px var(--hue-soft); font-size: 13px; }
+.fedit select { flex: 1 1 100%; max-width: none; color: inherit; font-family: inherit; }
 .fedit .btn kbd { margin-left: 2px; }
 .ferr { flex-basis: 100%; font-size: 12px; color: var(--neg); }
 .ferr:empty { display: none; }
 .edithint { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
 .edithint:empty { display: none; }
+.edithint .linkbtn { font-size: inherit; margin-left: 12px; }
 .paperhint { margin-top: 10px; padding: 6px 10px; display: flex; gap: 8px; border-radius: var(--r-ctl); background: var(--raised); font-size: var(--fs-meta); color: var(--text-2); line-height: 1.5; }
 .paperhint .ic { color: var(--muted); margin-top: 3px; }
 .flag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--amber); margin-left: 8px; white-space: nowrap; }
@@ -458,7 +471,7 @@ table.pv th:first-child, table.pv td:first-child { padding-left: var(--pad); }
 .doc .dn { display: flex; align-items: center; gap: 6px; font-weight: 500; font-size: 13px; overflow: hidden; white-space: nowrap; }
 .doc .ds { font-size: 12px; color: var(--muted); }
 .doc .ds b { color: var(--text); font-weight: 500; }
-.doc .fn { margin-top: auto; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc .fn { margin-top: auto; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 
 /* logs */
 .logcols { flex: 1; min-height: 0; display: grid; grid-template-columns: 6fr 5fr; grid-template-rows: minmax(0, 1fr); gap: var(--gap); }
@@ -515,6 +528,8 @@ dialog::backdrop { background: rgba(15, 20, 30, .32); }
 .gdlist .num { text-align: right; min-width: 84px; }
 .gdpick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .gdpick label { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-ctl); cursor: pointer; }
+.gdpick.one { grid-template-columns: 1fr; margin: 4px 0; }
+.gdpick.one label { grid-template-columns: auto 1fr; }
 .gdpick label:hover { background: var(--hover); }
 .gdpick label:has(input:checked) { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
 .gdpick input { accent-color: var(--text); }
@@ -581,6 +596,7 @@ dialog::backdrop { background: rgba(15, 20, 30, .32); }
   .search { width: 100%; order: 9; margin-bottom: 8px; }
   .canvas { padding: 16px; }
   .titlerow { flex-direction: column; align-items: flex-start; }
+  .notes .note .unread li { grid-template-columns: 1fr; }
   .btns { flex-wrap: wrap; }
   .keybar { display: none; }
   .confirmbox, .loginbox { width: 100%; }
