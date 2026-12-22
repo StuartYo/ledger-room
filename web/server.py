@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # allow `python web/server.py`
 
 from ledger_room import agent as agentlib  # noqa: E402
-from ledger_room import corrections, export, keys, period_check, pipeline, privacy  # noqa: E402
+from ledger_room import corrections, export, keys, period_check, pipeline, privacy, rules  # noqa: E402
 from ledger_room.pipeline import DATA, OUT, AuditLog  # noqa: E402
 from web import users as userdb  # noqa: E402
 
@@ -317,13 +317,16 @@ def review_log(run: str) -> AuditLog:
 
 
 def carry_over_decisions(set_name: str, run_id: str, result: dict) -> int:
-    """A new check of the same inbox keeps the reviewers' decisions from the last check that has any, for each voucher
-    whose issues are the same rules as before (a voucher with a new or a different issue is decided again). Each
-    carried decision is a new entry in this run's review log, naming the earlier run and who decided."""
+    """A new check of the same inbox keeps what the reviewers did on the last check they worked on: the values they typed,
+    the agent fixes they rejected and their decisions. Only for the same photo (SHA-256 in both audit logs): a typed value
+    only over the same machine reading, a decision only when every reading and every rule is the same as before. Each
+    carried item is a new entry in this run's review log, naming the earlier run and who did it. A typed value that no
+    longer sits on the same reading is not carried; the voucher then waits for a person. Returns the decisions carried."""
     rd = OUT / "runs"
     prev = None
     for p in sorted(rd.glob(f"{set_name}-*/review.jsonl"), reverse=True):
-        if p.parent.name != run_id and (p.parent / "result.json").exists() and review_state(p.parent.name)[0]:
+        if (p.parent.name != run_id and (p.parent / "result.json").exists()
+                and any(e.get("event") in ("review", "correct", "agent_override") for e in review_entries(p.parent.name))):
             prev = p.parent.name
             break
     if prev is None:
@@ -340,15 +343,58 @@ def carry_over_decisions(set_name: str, run_id: str, result: dict) -> int:
             out.setdefault(e.get("doc_id"), set()).add(e.get("rule_id"))
         return {k: frozenset(v) for k, v in out.items()}
 
+    def by_id(r: dict) -> dict[str, dict]:
+        return {d["doc_id"]: d for d in r.get("docs", []) if isinstance(d.get("fields"), dict)}
+
+    def photos(run: str) -> dict[str, str]:
+        return {e["doc_id"]: e.get("sha256") or f"unreadable in {run}" for e in review_entries(run, "audit_log.jsonl")
+                if e.get("event") == "doc_read"}
+
+    def carry(event: str, was: dict, **kw) -> None:
+        review_log(run_id).add(event, note=was.get("note") or "", user=was.get("user"), role="carried over",
+                               carried_from=prev, **kw)
+
+    sha_old, sha_new = photos(prev), photos(run_id)
+    same_photo = {k for k in by_id(old).keys() & by_id(result).keys() if sha_old.get(k) == sha_new.get(k)}
+    agent_old, agent_new = ({k: ((d.get("agent") or {}).get("accepted"), (d.get("agent") or {}).get("machine"))
+                             for k, d in by_id(r).items()} for r in (old, result))
+    for doc, o in overrides_of(prev).items():
+        if doc in same_photo and agent_old[doc] == agent_new[doc]:
+            carry("agent_override", o, doc_id=doc, action="reject", accepted=agent_new[doc][0], machine=agent_new[doc][1])
+    docs_old, docs_new = by_id(base_result(old, prev)), by_id(base_result(result, run_id))
+    n_fields, reread = 0, []
+    for doc, cs in corrections_of(prev).items():
+        for f, c in cs.items() if doc in same_photo else ():
+            read = docs_new[doc]["fields"].get(f)
+            if read == docs_old[doc]["fields"].get(f):
+                carry("correct", c, doc_id=doc, field=f, old=read, new=c["new"], previous=read, corrected_at=c.get("ts"))
+                n_fields += 1
+            elif read != c["new"]:
+                reread.append((doc, f, c["new"], read))
+    if reread:      # no rule may object to the new reading, so say that a person had typed something else
+        for doc, f, typed, read in reread:
+            d = docs_new[doc]
+            e = rules.Exception_(doc, d["client_id"], "READ_REVIEW", "review",
+                                 f"On the earlier check a reviewer changed this field to {typed}; this time it was read as "
+                                 f"{read}. Check it by eye.", [f], confidence="low")
+            result["exceptions"].append({**e.to_dict(), "evidence": corrections._evidence(e, d), "image": d.get("image"),
+                                         "image_size": d.get("image_size")})
+        result["summary"]["n_exceptions"] = len(result["exceptions"])
+        (rd / run_id / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+
     before, now = rules_by_doc(old), rules_by_doc(result)
     n = 0
     for doc, d in old_dec.items():
-        if doc in now and now[doc] == before.get(doc):
-            review_log(run_id).add("review", doc_id=doc, decision=d["decision"], note=d.get("note") or "",
-                                   user=d.get("user"), role="carried over", carried_from=prev, decided_at=d.get("ts"))
+        if doc in docs_new:
+            same = doc in same_photo and all(docs_old[doc]["fields"].get(f) == docs_new[doc]["fields"].get(f)
+                                             for f in corrections.EDITABLE)
+        else:
+            same = doc in now               # a line of the platform download
+        if same and now.get(doc) == before.get(doc):
+            carry("review", d, doc_id=doc, decision=d["decision"], decided_at=d.get("ts"))
             n += 1
-    if n:
-        oplog("review_carried_over", run_id=run_id, from_run=prev, n=n)
+    if n or n_fields:
+        oplog("review_carried_over", run_id=run_id, from_run=prev, n=n, n_fields=n_fields)
     return n
 
 
@@ -372,8 +418,8 @@ def review_state(run: str) -> tuple[dict[str, dict], list[dict]]:
     return dec, exports
 
 
-def review_entries(run: str) -> list[dict]:
-    p = OUT / "runs" / run / "review.jsonl"
+def review_entries(run: str, log: str = "review.jsonl") -> list[dict]:
+    p = OUT / "runs" / run / log
     out = []
     for line in AuditLog.lines(p) if p.exists() else []:
         try:
