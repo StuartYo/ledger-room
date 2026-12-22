@@ -138,20 +138,55 @@ def test_next_period_is_said_again_in_the_next_period(web):  # noqa: F811
     assert check(out, SECOND, later) == 0               # in its own period it is an ordinary voucher again
 
 
-@pytest.mark.parametrize("day", ["2026-08-20", "2026-09-20", "2026-11-02"])
-def test_a_voucher_left_out_stays_out_in_the_next_period(web, day):  # noqa: F811
+def checked(res, **client):
+    """The same vouchers checked again after the client's settings changed."""
+    r = json.loads(json.dumps(res))
+    r["clients"][0].update(client)
+    r["exceptions"] = [e.to_dict() for e in rules.run_rules(corrections._rule_docs(r), {k: {**v, **client} for k, v in CL.items()})]
+    return r
+
+
+def filed(port, run):
+    body = req(port, "GET", f"/api/export?run={run}")[1].decode("utf-8-sig")
+    r = next(csv.DictReader(io.StringIO(body)))
+    return r["status"], r["deduction_code_扣抵代號"], r["review_decision"]
+
+
+LIMIT, HIGHER, NEXT = {"policy": {"any": 500}}, {"policy": {"any": 5000}}, {"period": ["2026-11-01", "2026-12-31"]}
+
+
+@pytest.mark.parametrize("day,first,then", [("2026-08-20", {}, NEXT), ("2026-09-20", {}, NEXT), ("2026-11-02", {}, NEXT),
+                                            ("2026-09-20", LIMIT, HIGHER), ("2026-09-20", LIMIT, {**LIMIT, **NEXT})])
+def test_a_voucher_left_out_stays_out_when_the_settings_change(web, day, first, then):  # noqa: F811
     port, out, _ = web
-    res = result(doc(date=day))
+    res = checked(result(doc(date=day)), **first)
     check(out, FIRST, res)
     decide(port, FIRST, "exclude")
-    later = json.loads(json.dumps(res))
-    later["clients"][0]["period"] = ["2026-11-01", "2026-12-31"]
-    later["exceptions"] = [e.to_dict() for e in rules.run_rules(corrections._rule_docs(later), {
-        k: {**v, "period": ["2026-11-01", "2026-12-31"]} for k, v in CL.items()})]
-    assert check(out, SECOND, later) == 1
-    assert _get(port, f"/api/review?run={SECOND}")[1]["decisions"][DOC]["decision"] == "exclude"
-    body = req(port, "GET", f"/api/export?run={SECOND}")[1].decode("utf-8-sig")
-    assert next(csv.DictReader(io.StringIO(body)))["status"] == "NOT_IN_FILE"
+    assert check(out, SECOND, checked(res, **then)) == 1
+    assert filed(port, SECOND)[0::2] == ("NOT_IN_FILE", "exclude")
+
+
+@pytest.mark.parametrize("then", [HIGHER, {**LIMIT, **NEXT}])
+def test_a_tax_given_up_is_not_claimed_when_the_settings_change(web, then):  # noqa: F811
+    port, out, _ = web
+    res = checked(result(doc()), **LIMIT)
+    assert "OVER_LIMIT" in ids(res)
+    check(out, FIRST, res)
+    decide(port, FIRST, "nondeductible")
+    assert check(out, SECOND, checked(res, **then)) == 1
+    assert filed(port, SECOND) == ("READY", "3", "nondeductible")
+
+
+def test_a_voucher_left_out_as_a_duplicate_is_decided_again_once_it_is_none(web):  # noqa: F811
+    port, out, _ = web
+    a, b = doc(), doc()
+    a["doc_id"] = "C01/2026-08/a.jpg"
+    two = checked({**result(b), "docs": [a, b]})
+    assert "DUP_CROSS_MONTH" in {e["rule_id"] for e in two["exceptions"] if e["doc_id"] == DOC}
+    check(out, FIRST, two)
+    decide(port, FIRST, "exclude")
+    assert check(out, SECOND, checked({**two, "docs": [b]})) == 0            # the other photo is gone: this one counts
+    assert filed(port, SECOND) == ("READY", "1", "")
 
 
 @pytest.mark.parametrize("day", ["2026-09-03", "2026-09-14"])         # the same day and amount: a possible duplicate from the start

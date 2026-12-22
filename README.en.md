@@ -253,7 +253,7 @@ table: three questions and the sample firm, with nothing to install but step 1.
 > business is coincidental.
 
 Real data, named wherever it is used: 41 + 17 public Taiwanese receipt photos from Wikimedia Commons (CC BY-SA,
-attribution in `data/real_tw/ATTRIBUTION.md`), 193 receipts of the public CORD v2 dataset (CC BY 4.0), and one small
+attribution in `data/real_tw/ATTRIBUTION.md` and `data/real_tw2/ATTRIBUTION.md`), 193 receipts of the public CORD v2 dataset (CC BY 4.0), and one small
 company's petty-cash box of 336 vouchers, shared by its owner for this test, published as aggregate counts only
 ([data rule](docs/real_data.md)). Intake, masking, encryption and contract end: [docs/data_handling.md](docs/data_handling.md).
 

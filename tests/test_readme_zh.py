@@ -31,4 +31,4 @@ def test_public_photos_line():
 
 def test_seconds_per_voucher():
     s = _load("results_same_host_cpu_vs_b70_live.json")["runs"]["GPU.1"]["sec_per_doc"]["mean"]
-    assert f"大模型每張約 {s} 秒" in TXT
+    assert f"大模型每張約 {round(s)} 秒" in TXT

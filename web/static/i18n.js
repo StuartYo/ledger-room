@@ -168,7 +168,7 @@ const I18N = {
     // /api/review refuses to file it (409): e.body.code
     dErr_missing_fields: "還沒補齊：{f}。照紙本補上才能報",
     dErr_period: "這個日期不能在這一期報。日期讀錯了就改；沒讀錯，比這一期晚的選「留到下期」，超過十年的選「這張不報」",
-    dErr_void: "電子發票平台上寫這張已經作廢，不能報，選「這張不報」。發票號碼讀錯了就改", dErr_buyer: "買方統一編號不是這家客戶的，不能報。讀錯了就照紙本改；沒讀錯，選「這張不報」",
+    dErr_void: "電子發票平台上寫這張已經作廢，不能報，選「這張不報」。發票號碼讀錯了就改", dErr_buyer: "買方統一編號不是這家客戶的，不能報。讀錯了就照紙本改；是別家公司的，選「這張不報」；號碼印錯的，選「留到下期」，先問記帳士",
     dErrDemo: "示範模式不能改字，先按 4。",
     dErr_zero_tax: "稅額是 0，還不能放進申報檔。紙本有印稅額就填上；真的是免稅或零稅率，選「這張不報」，另外人工輸入",
 
@@ -424,7 +424,7 @@ const I18N = {
     gdMissing: "{n} left out: a field is missing, or you have to say why the tax can be claimed",
     dErr_missing_fields: "Not complete yet: {f}. Fill it in from the paper before this can be filed",
     dErr_period: "This date can't be filed this period. Correct it if it was read wrong; if not, choose “Next period” for a later one and “Leave it out” for one over ten years old",
-    dErr_void: "The e-invoice platform says this invoice was voided: choose “Leave it out”. Correct the number if it was read wrong", dErr_buyer: "The buyer's tax ID is not this client's, so this can't be filed. Correct it if it was read wrong; if not, choose “Leave it out”",
+    dErr_void: "The e-invoice platform says this invoice was voided: choose “Leave it out”. Correct the number if it was read wrong", dErr_buyer: "The buyer's tax ID is not this client's, so this can't be filed. Correct it if it was read wrong. Another company's: choose “Leave it out”. Printed wrong: choose “Next period” and ask your accountant",
     dErrDemo: "Nothing can be corrected in demo mode: press 4.",
     dErr_zero_tax: "The tax is 0, so this cannot be filed yet. If the paper prints a tax, type it in; if the sale is exempt or zero-rated, choose “Leave it out” and key it by hand",
 
