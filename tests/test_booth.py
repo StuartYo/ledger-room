@@ -49,7 +49,7 @@ def _snapshot(folder):
 @pytest.mark.parametrize("q", QUIZ, ids=lambda q: q["key"])
 def test_quiz_answer_is_the_key_and_what_the_program_finds(q):
     stored = _shipped("demo")
-    today = [asdict(e) for e in rules.run_rules(corrections._rule_docs(stored, None), {c["id"]: c for c in stored["clients"]})]
+    today = [asdict(e) for e in rules.run_rules(corrections._rule_docs(stored), {c["id"]: c for c in stored["clients"]})]
 
     def by_doc(exceptions):
         """READ_REVIEW on the answer is allowed for another field: it says a value was read from one source only (the
