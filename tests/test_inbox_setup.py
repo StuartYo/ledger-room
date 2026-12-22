@@ -129,11 +129,35 @@ def test_the_start_file_is_one_cmd_can_read():
 
 
 @pytest.mark.skipif(os.name != "nt", reason="cmd.exe")
+@pytest.mark.parametrize("failing", [0, 1])
+def test_what_the_start_file_says_is_shown_whole(tmp_path, failing):
+    """Every line of the message, in a window of its own as after a double click: that one starts in the code page of the
+    system (950), where cmd cuts UTF-8 lines in the middle and runs the rest as a command. 0: not installed, 1: the app failed."""
+    d = tmp_path / "記帳 資料夾 (1) & 備份"
+    d.mkdir()
+    lines = (ROOT / "啟動.bat").read_bytes().decode("utf-8").replace("pause >nul", "rem").split("\r\n")
+    python = [i for i, x in enumerate(lines) if x.startswith('".venv')]
+    assert len(python) == 2
+    for n, i in enumerate(python):
+        lines[i] = f"cmd /c exit {int(n == failing)}"
+    block = lines[python[failing]:]
+    want = [x.strip()[5:].strip() for x in block[:block.index(")")] if x.strip().startswith("echo ")]
+    bat = d / "啟動.bat"
+    bat.write_bytes("\r\n".join(lines).encode("utf-8"))
+    r = subprocess.run(f'cmd /c ""{bat}" --port 1"', stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    assert r.stderr.decode("utf-8", "replace") == ""
+    assert [x.strip() for x in r.stdout.decode("utf-8").splitlines() if x.strip()] == want
+    assert r.returncode == 1 and len(want) >= 3
+
+
+@pytest.mark.skipif(os.name != "nt", reason="cmd.exe")
 def test_the_start_file_says_what_to_install(tmp_path):
     d = tmp_path / "記帳 資料夾 (1)"
     d.mkdir()
     shutil.copy(ROOT / "啟動.bat", d)
-    r = subprocess.run(["cmd", "/c", str(d / "啟動.bat")], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    r = subprocess.run(["cmd", "/c", str(d / "啟動.bat")], stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
     out = r.stdout.decode("utf-8")
     assert r.returncode == 1 and r.stderr == b""
     assert "還沒有裝好" in out and r".venv\Scripts\python -m pip install -r requirements.txt" in out

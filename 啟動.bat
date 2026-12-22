@@ -1,6 +1,13 @@
 @echo off
-rem UTF-8 without BOM, CRLF. chcp has to come before the first line that is not ASCII.
+rem UTF-8 without BOM, CRLF. cmd keeps reading a file in the code page it was opened in, whatever chcp says
+rem later, and then cuts Chinese lines in the middle. So: switch the code page, then open this file again.
+if defined LEDGER_START_UTF8 goto utf8
+set LEDGER_START_UTF8=1
 chcp 65001 >nul
+"%ComSpec%" /d /c call "%~f0" %*
+exit /b %errorlevel%
+
+:utf8
 title Ledger Room
 cd /d "%~dp0"
 set PYTHONIOENCODING=utf-8
@@ -23,7 +30,8 @@ if errorlevel 1 (
 ".venv\Scripts\python.exe" -m web.server --open %*
 if errorlevel 1 (
   echo.
-  echo Ledger Room 沒有開起來，原因寫在上面。看不懂的話，把這個視窗拍下來，傳給協助你的人。
+  echo Ledger Room 沒有開起來，或是中途停掉了，原因寫在上面。
+  echo 可以再按兩下 啟動.bat 試一次。還是不行，把這個視窗拍下來，傳給協助你的人。
   echo.
   echo 按任意鍵關掉這個視窗。
   pause >nul
