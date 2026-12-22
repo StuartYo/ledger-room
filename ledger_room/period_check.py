@@ -187,6 +187,8 @@ def _exc(voucher: dict, rule_id: str, severity: str, message: str, related=(), c
     e["voucher"] = voucher["id"]
     if voucher.get("image"):
         e["image"] = voucher["image"]
+    if voucher["side"] == "e-invoice":      # there is no photo and no reading: the page and the export show the download's own line
+        e["line"] = {k: voucher.get(k) for k in ("invoice_no", "seller_ubn", "buyer_ubn", "month", "format_code", "net", "tax", "total")}
     e["evidence"] = []
     return e
 
@@ -245,7 +247,7 @@ def check_period(clients, *, paper: dict | None = None, platform_root: Path | No
                 if cat and (r.get("deduction") in (None, "1", "2")) and v["tax"] > 0:
                     art = next(a for cc, a, _ in rules.S19_LEXICON if cc == cat)
                     why = f"keyword '{kw}'" if kw else "model-suggested category"
-                    if kw in rules.TO_CONFIRM_KW:
+                    if kw in rules.TO_CONFIRM_KW or rules.car_repair(d, cat):
                         excs.append(_exc(v, "S19_NONDEDUCTIBLE", "warning",
                                          f"To confirm: input tax NT${v['tax']:,} on e-invoice {k} is not deductible if "
                                          f"this was entertainment or a staff benefit (Art. 19(1) {art}); {why} in the "
@@ -359,10 +361,6 @@ def check_period(clients, *, paper: dict | None = None, platform_root: Path | No
     for e in excs:
         exc_by_v[e["voucher"]].append(e)
 
-    def blocking(e: dict) -> bool:
-        return (e["rule_id"] in export.BLOCKING or e["rule_id"] in NEW_BLOCKING
-                or (e["rule_id"] == "PERIOD_MISMATCH" and e["severity"] != "warning"))
-
     for v in vouchers:
         new = exc_by_v.get(v["id"], [])
         v["period_rules"] = sorted({e["rule_id"] for e in new})
@@ -370,10 +368,10 @@ def check_period(clients, *, paper: dict | None = None, platform_root: Path | No
             if v.get("kind") == "void":
                 v["outcome"] = "left_out"
             else:
-                v["outcome"] = "held" if any(blocking(e) for e in new) else "ready"
+                v["outcome"] = "held" if any(export.is_blocking(e) for e in new) else "ready"
             continue
         old = paper_exc.get(v["id"], [])
-        if any(blocking(e) for e in new):
+        if any(export.is_blocking(e) for e in new):
             v["outcome"] = "held"
         elif v["status"] == "HOLD":
             v["outcome"] = "held"
@@ -382,7 +380,7 @@ def check_period(clients, *, paper: dict | None = None, platform_root: Path | No
         elif {"IN_PLATFORM", "UTILITY_BILL_PLATFORM"} & set(v["existing"]):
             v["outcome"] = "on_platform"
         else:   # expense voucher without input tax: booked as an expense unless something blocks it
-            v["outcome"] = "held" if any(blocking(e) for e in old) else "ready"
+            v["outcome"] = "held" if any(export.is_blocking(e) for e in old) else "ready"
 
     return _report(cl, vouchers, excs, per_client_info, paper is not None, paper_exc)
 
@@ -446,12 +444,8 @@ def _counts(vs: list[dict], excs: list[dict], paper_exc: dict) -> dict:
     for v in vs:
         if v["outcome"] != "held":
             continue
-        rs = set(v["period_rules"]) | {e["rule_id"] for e in paper_exc.get(v["id"], [])
-                                       if e["rule_id"] in export.BLOCKING
-                                       or (e["rule_id"] == "PERIOD_MISMATCH" and e["severity"] != "warning")}
-        for r in rs:
-            if r in export.BLOCKING or r in NEW_BLOCKING or r == "PERIOD_MISMATCH":
-                held_by[r] += 1
+        for r in {e["rule_id"] for e in paper_exc.get(v["id"], []) if export.is_blocking(e)} | (set(v["period_rules"]) & export.BLOCKING):
+            held_by[r] += 1
     ein_v = [v for v in ein if not v.get("kind")]
     return {
         "einvoices": len(ein_v), "einvoice_allowances": sum(1 for v in ein if v.get("kind") == "allowance"),

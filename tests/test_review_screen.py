@@ -244,12 +244,13 @@ def test_the_counts_before_and_after_an_export_match_the_file():
     """export.py apply_review: a receipt has no input line, and a voucher with a field missing stays on hold, whatever a
     person decides on it."""
     r = run(r"""
-      start([["a", ["DUP_CROSS_MONTH"], {}], ["b", ["OVER_LIMIT"], {}], ["c", ["OVER_LIMIT"], {}], ["d", ["READ_FAILED"], {}], ["e", [], {}], ["f", ["DUP_CROSS_MONTH"], {}], ["g", ["S19_NONDEDUCTIBLE"], {}], ["h", ["S19_NONDEDUCTIBLE"], {}]]);
+      start([["a", ["DUP_CROSS_MONTH"], {}], ["b", ["OVER_LIMIT"], {}], ["c", ["OVER_LIMIT"], {}], ["d", ["READ_FAILED"], {}], ["e", [], {}], ["f", ["DUP_CROSS_MONTH"], {}], ["g", ["S19_NONDEDUCTIBLE"], {}], ["h", ["S19_NONDEDUCTIBLE"], {}],
+        ["i", ["S19_NONDEDUCTIBLE"], {}], ["C1/platform/AB1", ["DUP_PRIOR_FILING"], {}], ["C1/platform/AB2", ["DUP_PRIOR_FILING"], {}]]);
       S.review.missing = { d: ["doc_type", "date"] };
-      S.review.status = { a: "HOLD", b: "NOT_IN_FILE", c: "NOT_IN_FILE", d: "HOLD", e: "READY", f: "HOLD", g: "READY", h: "READY" };
-      S.review.decisions = Object.fromEntries(Object.entries({ a: "confirm", b: "confirm", c: "nondeductible", d: "confirm", f: "nondeductible", h: "confirm" }).map(([k, v]) => [k, { decision: v }]));
+      S.review.status = { a: "HOLD", b: "NOT_IN_FILE", c: "NOT_IN_FILE", d: "HOLD", e: "READY", f: "HOLD", g: "READY", h: "READY", i: "READY", "C1/platform/AB1": "HOLD", "C1/platform/AB2": "HOLD" };
+      S.review.decisions = Object.fromEntries(Object.entries({ a: "confirm", b: "confirm", c: "nondeductible", d: "confirm", f: "nondeductible", h: "confirm", i: "confirm", "C1/platform/AB2": "confirm" }).map(([k, v]) => [k, { decision: v, art19: k === "h" || undefined }]));
       return page("exportCounts()");""")
-    assert r == {"ready": 5, "nonded": 2, "exclude": 0, "defer": 0, "notin": 2, "hold": 1}
+    assert r == {"ready": 6, "nonded": 3, "exclude": 0, "defer": 0, "notin": 2, "plat": 1, "hold": 2}
 
 
 def test_english_after_the_number_one():
@@ -336,7 +337,7 @@ def test_a_group_decision_to_file_leaves_out_a_voucher_with_a_field_missing():
       const file = await pick("confirm"); page("undoLast()"); S.review.decisions = {}; page("renderAll()");
       return [file, await pick("exclude")];""")
     file, out = r
-    assert file["decided"] == {"a": "confirm"} and "1 張還缺欄位，沒有一起決定" in file["toast"]
+    assert file["decided"] == {"a": "confirm"} and "1 張要一張一張看" in file["toast"]
     assert out["decided"] == {"a": "exclude", "b": "exclude"}
 
 
@@ -498,3 +499,109 @@ def test_the_figures_of_the_lines_are_shown_only_when_they_add_up():
       const show = (i, f) => page("showVal")("items", i, f);
       return [show(items, { net: 1390, total: 1460 }), show(items, { net: 1390, total: 4460 }), show(bad, { net: 95, total: 100 }), show("紅酒; 起司")];""")
     assert r == ["六角板手組 × 2 NT$820；電鑽鑽頭 × 2 NT$640", "六角板手組；電鑽鑽頭", "六角板手組；電鑽鑽頭", "紅酒；起司"]
+
+
+# ---- what a key press may put into the tax file ----
+
+PRESS = r"""
+const press = async (exs, fields, k, go) => {
+  start([["a", exs, fields], ["b", ["OVER_LIMIT"], {}]]); page("openDoc")("a", "todo"); load();
+  const box = document.querySelector("#confirm"); box.open = false;
+  key(k); await tick();
+  const said = box.open && { title: document.querySelector("#cfTitle").textContent, body: document.querySelector("#cfBody").innerHTML };
+  if (box.open) box.close(go); await tick();
+  return { said, decided: decided(), art19: S.review.decisions.a?.art19, sent: S.outbox.map((o) => [o.doc_id, o.decision, o.art19]) };
+};
+"""
+
+
+def test_claiming_a_doubtful_tax_asks_what_it_was_for_and_sends_the_answer():
+    r = run(PRESS + r"""
+      const wine = [{ rule_id: "S19_NONDEDUCTIBLE", severity: "warning", params: { category: "entertainment", keyword: "紅酒" } }];
+      return [await press(wine, {}, "1", "ok"), await press(wine, {}, "1", "cancel"), await press(wine, {}, "2", "ok")];""")
+    yes, back, no_tax = r
+    assert yes["said"]["title"] == "這張的稅，確定可以扣？" and "紅酒" in yes["said"]["body"] and "請客、送禮" in yes["said"]["body"]
+    assert yes["decided"] == {"a": "confirm"} and yes["art19"] is True and yes["sent"][-1] == ["a", "confirm", True]
+    assert back["said"] and back["decided"] == {}
+    assert not no_tax["said"] and no_tax["decided"] == {"a": "nondeductible"}
+
+
+def test_a_tax_id_that_cannot_exist_is_asked_about_before_it_is_filed():
+    r = run(PRESS + r"""
+      const bad = [{ rule_id: "UBN_CHECKSUM", evidence_fields: ["seller_ubn"] }], f = { seller_ubn: "04595258" };
+      return [await press(bad, f, "1", "ok"), await press(bad, f, "1", "cancel"), await press(bad, f, "4", "ok")];""")
+    assert "04595258" in r[0]["said"]["body"] and r[0]["decided"] == {"a": "confirm"}
+    assert r[1]["decided"] == {} and not r[2]["said"] and r[2]["decided"] == {"a": "defer"}
+
+
+def test_the_tax_question_is_the_headline_not_the_field_to_compare():
+    r = run(r"""
+      const compare = { rule_id: "READ_REVIEW", severity: "review", evidence_fields: ["invoice_no"] };
+      start([["a", [compare, { rule_id: "S19_NONDEDUCTIBLE", severity: "warning" }], {}], ["b", [compare, "DUP_CROSS_MONTH"], {}], ["c", [compare], {}]],
+        {});
+      S.review.blocking = ["READ_REVIEW", "DUP_CROSS_MONTH"]; page("renderAll()");
+      const m = page("itemMap()");
+      return ["a", "b", "c"].map((k) => [m.get(k).primary.rule_id, page("reasonOf")(m.get(k))]);""")
+    assert [x[0] for x in r] == ["S19_NONDEDUCTIBLE", "DUP_CROSS_MONTH", "READ_REVIEW"]
+    assert r[2][1] == "發票號碼要對照紙本"               # half of the list used to say the same words
+
+
+def test_the_reason_fits_what_is_wrong_with_this_voucher():
+    assert says("AMOUNT_MISMATCH", "{ net: 1000, tax: 80, total: 1080 }")["v"] == "稅額不是 5%"
+    assert says("AMOUNT_MISMATCH", "{ net: 1000, tax: 50, total: 1500 }")["v"] == "金額加總對不起來"
+    none, other = says("BUYER_NOT_CLIENT", "{ buyer_ubn: null }"), says("BUYER_NOT_CLIENT", '{ buyer_ubn: "00501503" }')
+    assert none["v"] == "沒有買方統一編號" and "不能扣稅" in none["check"]
+    assert other["v"] == "買方不是這家客戶" and "這張不報" in other["check"]
+    far = says("TRANSPORT_TICKET", more='{ params: { kind: "air_or_sea" } }')
+    assert "國內線" in far["check"] and "沒有稅" in far["why"]
+    assert "超過十年" in says("PERIOD_MISMATCH", '{ date: "2015-03-02" }', '{ params: { kind: "old" } }')["v"]
+    repair = says("S19_NONDEDUCTIBLE", more='{ params: { category: "passenger_car", keyword: "小客車", repair: true } }')
+    assert "修理費的稅可以扣" in repair["line"]
+    r = run("""const e = (rule_id, m) => [{ rule_id, severity: "medium", evidence_fields: [], ...m }];
+      return [page("suggestFor")(e("BUYER_NOT_CLIENT"), {}), page("suggestFor")(e("BUYER_NOT_CLIENT"), { buyer_ubn: "00501503" }),
+        page("suggestFor")(e("PERIOD_MISMATCH", { params: { kind: "late" } }), {}), page("suggestFor")(e("PERIOD_MISMATCH", { params: { kind: "old" } }), {}),
+        page("suggestFor")(e("TRANSPORT_TICKET", { severity: "hold", params: { kind: "air_or_sea" } }), {})];""")
+    assert r == ["nondeductible", "exclude", "defer", None, None]
+
+
+def test_what_no_decision_can_file_says_so_in_the_field_it_is_about():
+    r = run(r"""
+      const press = async (missing) => {
+        start([["a", ["OVER_LIMIT"], {}]]); S.editing = null; S.review.missing = { a: missing };
+        page("renderAll()"); page("openDoc")("a", "todo"); load(); key("1"); await tick();
+        return { decided: decided(), field: S.editing?.field, err: S.editing?.err };
+      };
+      return [await press(["period"]), await press(["void"])];""")
+    assert r[0]["decided"] == {} and r[0]["field"] == "date" and "留到下期" in r[0]["err"]
+    assert r[1]["decided"] == {} and r[1]["field"] == "invoice_no" and "作廢" in r[1]["err"]
+
+
+def test_the_demo_never_tells_people_to_correct_a_field_and_asks_before_it_ends():
+    r = run(r"""
+      start([["a", [{ rule_id: "READ_REVIEW", severity: "review", evidence_fields: ["date"] }], {}], ["b", ["OVER_LIMIT"], {}]]);
+      page("startDemo()"); page("openDoc")("a", "todo"); load();
+      const hint = document.querySelector("#viewEx").innerHTML, fields = document.querySelector("#viewFields").innerHTML;
+      page("closeReview()"); page("openDoc")("b", "todo"); load(); key("1"); await tick();
+      const box = document.querySelector("#confirm"), p = page("endDemo()"); await tick();
+      const asked = box.open && document.querySelector("#cfBody").innerHTML; box.close("cancel"); await p;
+      return { hint, fields, asked, still: !!S.demo, kept: decided() };""")
+    assert "示範模式不能改字" in r["hint"] and "data-f=" not in r["fields"]
+    assert "1 個決定不會留下" in r["asked"] and r["still"] and r["kept"] == {"b": "confirm"}
+
+
+def test_the_buttons_say_what_they_do_to_an_expense_and_to_a_platform_line():
+    r = run(r"""
+      start([["a", ["BUYER_NOT_CLIENT"], {}]]); S.review.status = { a: "NOT_IN_FILE" }; page("renderAll()");
+      const it = page("itemMap()").get("a");
+      return [page("decisionSub")(it, "nondeductible"), page("decisionSub")({ einv: true }, "exclude"), page("decisionSub")({ status: "READY" }, "confirm")];""")
+    assert r[:2] == ["當費用，不進申報檔", "從平台檔案拿掉"] and r[2] not in r[:2]
+
+
+def test_several_fields_to_compare_are_one_line():
+    r = run(r"""
+      const c = (x) => ({ rule_id: "READ_REVIEW", severity: "review", evidence_fields: [x] });
+      start([["a", [{ rule_id: "BUYER_PRESUMED", evidence_fields: ["buyer_ubn"] }, c("total"), c("date"), c("buyer_ubn")], {}], ["b", [c("total"), c("date")], {}]]);
+      const at = (id) => { page("openDoc")(id, "todo"); load(); return document.querySelector("#viewEx").innerHTML.replace(/<[^>]+>/g, " "); };
+      return [at("a"), at("b")];""")
+    assert r[0].count("另外") == 1 and "總計、日期" in r[0] and "買方統一編號讀不到" in r[0]
+    assert "另外" not in r[1] and "總計、日期要對照紙本" in r[1]

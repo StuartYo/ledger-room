@@ -29,19 +29,21 @@ def flagged(rule="S19_NONDEDUCTIBLE", severity="warning", **kw):
     return res
 
 
-def line(res, decision=None):
-    rows = export.rows(res, {DOC: {"decision": decision, "user": "amy", "note": ""}} if decision else {})
+def line(res, decision=None, **more):
+    rows = export.rows(res, {DOC: {"decision": decision, "user": "amy", "note": "", **more}} if decision else {})
     head, row = filing_sheet.table(res, rows)
     return rows[0], dict(zip(head, row))
 
 
 @pytest.mark.parametrize("severity", ["warning", "medium"])
 def test_file_as_read_claims_the_tax_of_a_voucher_the_rules_had_doubts_about(severity):
-    """The page says 照這樣報 puts it into the file with its tax claimed. The file kept deduction code 3 (not deductible),
-    so the decision changed nothing. Found on a fresh install, reading the exported file."""
+    """照這樣報 on a doubtful tax asks what the purchase was for. Told it was for the business or for resale, the file claims the
+    tax and says who said so; without that answer the line keeps deduction code 3."""
     res = flagged(severity=severity)
     assert line(res)[0]["deduction_code_扣抵代號"] == "3"                 # nobody has decided: the careful one
     r, x = line(res, "confirm")
+    assert (r["status"], r["deduction_code_扣抵代號"]) == ("READY", "3") and "改成可以扣" not in x["備註"]
+    r, x = line(res, "confirm", art19=True)
     assert (r["status"], r["deduction_code_扣抵代號"]) == ("READY", "1")
     assert (x["結果（記帳士請再確認）"], x["扣抵代號"], x["決定"]) == ("這期要報", "1", "照這樣報") and "改成可以扣" in x["備註"]
     r, x = line(res, "nondeductible")
@@ -61,7 +63,7 @@ def test_a_settled_voucher_does_not_say_resolve_first():
 
 def test_every_note_has_chinese_and_none_of_it_is_english():
     assert set(filing_sheet.NOTES_ZH) | {f"d_{d}" for d in export.DECISIONS} == set(export.NOTES)
-    kw = {"rules": "READ_REVIEW, ZERO_TAX", "fields": "tax, date", "field": "net", "old": None, "new": 5, "ev": "ocr", "who": "amy"}
+    kw = {"rules": "READ_REVIEW, ZERO_TAX", "fields": "tax, date", "field": "net", "old": None, "new": 5, "ev": "ocr", "who": "amy", "v": "04595258"}
     text = filing_sheet.note_zh([(k, kw) for k in export.NOTES])
     assert not re.search(r"[A-Za-z]{3,}", text), text
     assert "還缺：稅額、日期" in text and "銷售額照紙本改成 5（程式讀成 空白）" in text
@@ -84,7 +86,7 @@ def test_the_reasons_are_the_words_of_the_page():
 def test_the_file_is_named_after_the_company_and_laid_out_to_be_read(web):  # noqa: F811
     port, out, run = web
     (out / "runs" / run / "result.json").write_text(json.dumps(flagged(), ensure_ascii=False), encoding="utf-8")
-    assert _post(port, "/api/review", {"run": run, "doc_id": DOC, "decision": "confirm"})[0] == 200
+    assert _post(port, "/api/review", {"run": run, "doc_id": DOC, "decision": "confirm", "art19": True})[0] == 200
     r = json.loads(req(port, "GET", f"/api/export?run={run}&format=both")[1])
     assert re.fullmatch(r"申報檔_\S+_\d{8}-\d{4}\.xlsx", r["xlsx"]["name"])
     data = base64.b64decode(r["xlsx"]["b64"])

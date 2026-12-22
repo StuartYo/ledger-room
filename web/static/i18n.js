@@ -108,6 +108,8 @@ const I18N = {
     d_confirm: "照這樣報", d_nondeductible: "不能扣稅", d_exclude: "這張不報", d_defer: "留到下期",
     d_confirm_sub: "紙本和讀到的數字一樣", d_nondeductible_sub: "會進申報檔，但稅不扣", d_exclude_sub: "重複、作廢、不是這家的", d_defer_sub: "這期先不報",
     d_confirm_tip: "紙本和讀到的一樣：照現在的數字放進申報檔", d_nondeductible_tip: "放進申報檔，但這張的稅不扣（扣抵代號 3）",
+    d_confirm_exp: "看過沒問題，當費用", d_nondeductible_exp: "當費用，不進申報檔",
+    d_confirm_plat: "平台檔案不用改", d_nondeductible_plat: "平台檔案裡改成不扣稅", d_exclude_plat: "從平台檔案拿掉", d_defer_plat: "這期先從平台檔案拿掉",
     d_exclude_tip: "這張不放進申報檔（重複、作廢、不是這家客戶的）", d_defer_tip: "這一期先不報，留到下期再扣稅（營業稅法施行細則第 29 條）",
     decidedAs: "已決定：{d}", change: "改決定",
     showAll: "顯示全部欄位", showKey: "只看有問題的欄位",
@@ -122,7 +124,9 @@ const I18N = {
     sameVoucher: "可能是同一張",
     // filing amounts that do not add up: asked once more before they go into the tax file
     amMissing: "{f}沒讀到，照紙本填上。", amSum: "銷售額 {n} 加稅額 {x} 是 {s}，不是總計 {t}。", amFive: "稅額 {x} 不是銷售額 {n} 的 5%。",
-    amAsk: "確定照這個數字報稅？", amBack: "回去改", amGo: "照這個數字報",
+    amAsk: "確定照這個數字報稅？紙本就印錯的話，先選「留到下期」，問記帳士。", amBack: "回去改", amGo: "照這個數字報",
+    ubnAsk: "紙本就這樣印的話，先問記帳士。確定照這個號碼報？", ubnGo: "照這個號碼報",
+    artTitle: "這張的稅，確定可以扣？", artAsk: "請客、送禮、員工福利，公司付的錢也不能扣。買來賣的，或做生意要用到的才可以。申報檔會註明是審核的人確認過的。", artGo: "不是請客送禮，可以扣", artAskCar: "買小客車的稅不能扣。公司用車的修理和保養可以扣，車行買來賣的車也可以。申報檔會註明是審核的人確認過的。", artGoCar: "是修理費或買來賣的，可以扣", artBack: "不確定，回去選",
 
     // fields
     f_doc_type: "類型", f_invoice_no: "發票號碼", f_date: "日期", f_invoice_period: "發票月份", f_seller_name: "賣方",
@@ -133,6 +137,8 @@ const I18N = {
     toastOne: "{c}：{d}", toastGroup: "{n} 張決定為「{d}」", toastUndone: "已復原 {n} 張", undo: "復原", taken: "已收回決定",
     paperHint: "先看左邊照片。右邊的字讀錯了，點一下就能改。",
     paperHintNeed: "標「還缺這一格」的，照紙本填上，才能放進申報檔。",
+    paperHintDemo: "示範模式不能改字。照片和右邊的數字一樣，照平常決定；不一樣，先按 4。",
+    paperHintNeedDemo: "有一格沒讀到，平常照紙本補上就能報。示範模式不能改字，先按 4。",
     paperHintUbn: "如果紙本上的統一編號就是錯的，先問記帳士再決定。",
     paperHintDup: "先看兩張照片是不是同一張。是同一張，就留一張，另一張選「這張不報」；真的買了兩次，選「照這樣報」。",
     sugTag: "建議", sugTip: "依這個問題，記帳士通常會這樣決定；要不要照做由你決定",
@@ -141,7 +147,7 @@ const I18N = {
     fEditTip: "讀錯了？點一下改（或按 C）", fSave: "儲存", fCancel: "取消", fRevert: "還原",
     fCorrected: "人改過", fCorrectedTip: "{who} 對照紙本改的・原本讀到 {old}", fWas: "原本讀到", fWasNone: "原本沒讀到",
     fSaved: "{f}改成 {v}・已重新檢查", fReverted: "{f}還原成讀到的 {v}", fSame: "跟原本一樣，沒有改",
-    fEmpty: "（空白）", fInputAria: "改{f}", fNeed: "還缺這一格", fPickType: "請選類型",
+    fEmpty: "（空白）", fInputAria: "改{f}", fNeed: "還缺這一格", again: "。另外有 {n} 張要重新決定", needsPaperOf: "{f}要對照紙本", fPickType: "請選類型",
     fErr_amount: "金額要是整數，例如 4652 或 4,652", fErr_invoice_no: "發票號碼是 2 個英文字母加 8 個數字，例如 AB12345678",
     fErr_ubn: "統一編號是 8 個數字", fErr_date: "日期寫成 2026-09-14 或 115/09/14", fErr_field: "這一欄不能在這裡改",
     fErr_doc_type: "類型請從清單裡選", fErr_voucher_no: "票號最多 10 個英文字母或數字", fErr_customs_no: "繳納證號碼是 14 個英文字母或數字",
@@ -158,9 +164,11 @@ const I18N = {
     gdTitle: "整組決定：{r}", gdBody: "這一組有 {n} 張還沒決定。每一張都會用你的名字寫進紀錄，按「復原」可以收回。",
     gdPaper: "這一組另外有 {n} 張要看紙本，不能整組決定，請一張一張看。", gdOnlyPaper: "這一組要看紙本，不能整組決定，請一張一張看。",
     gdPick: "全部決定為", gdGo: "決定這 {n} 張", gdMore: "還有 {n} 張", saveFail: "這個決定沒有存進去：{e}",
-    gdMissing: "另外 {n} 張還缺欄位，沒有一起決定",
+    gdMissing: "另外 {n} 張要一張一張看：還缺欄位，或要先說明稅為什麼可以扣",
     // /api/review refuses to file it (409): e.body.code
     dErr_missing_fields: "還沒補齊：{f}。照紙本補上才能報",
+    dErr_period: "這個日期不能在這一期報。日期讀錯了就改；沒讀錯，比這一期晚的選「留到下期」，超過十年的選「這張不報」",
+    dErr_void: "電子發票平台上寫這張已經作廢，不能報，選「這張不報」。發票號碼讀錯了就改", dErrDemo: "示範模式不能改字，先按 4。",
     dErr_zero_tax: "稅額是 0，還不能放進申報檔。紙本有印稅額就填上；真的是免稅或零稅率，選「這張不報」，另外人工輸入",
 
     // key bar
@@ -168,7 +176,7 @@ const I18N = {
     kUndo: "復原", kBack: "回清單", kReason: "理由與法條", kFields: "全部欄位", kChange: "改決定",
     kEdit: "改欄位", kAccept: "照建議決定", kFix: "改有問題的欄位", kList: "收起／展開清單",
     // all vouchers
-    docsTitle: "全部單據", docsSub: "{n} 張・{m} 家客戶", st_READY: "這期要報", st_HOLD: "還沒決定", st_NOT_IN_FILE: "不用逐張報", st_OUT: "這期不報", noEx: "沒問題",
+    docsTitle: "全部單據", docsSub: "{n} 張・{m} 家客戶", st_READY: "這期要報", st_HOLD: "還沒決定", st_NOT_IN_FILE: "不用逐張報", st_OUT: "這期不報", st_PLATFORM: "電子發票平台", noEx: "沒問題",
 
     // logs
     logTitle: "紀錄", auditHead: "檢查紀錄", auditSub: "這次檢查讀了哪些單據、找到哪些問題",
@@ -187,7 +195,7 @@ const I18N = {
     confirmRunEta: "大約 {min} 分鐘（每張約 {s} 秒）。", confirmRunLeave: "可以關掉這一頁，回來會自動接上。但不要關掉黑色視窗。",
     start: "開始檢查", cancel: "取消", close: "關閉",
     confirmExpTitle: "匯出這一期的申報檔",
-    expReady: "這期要報", expNonded: "其中不能扣稅", expExclude: "這張不報", expDefer: "留到下期", expNotIn: "本來就不用逐張報",
+    expReady: "這期要報", expNonded: "其中不能扣稅", expExclude: "這張不報", expDefer: "留到下期", expNotIn: "本來就不用逐張報", expPlat: "在電子發票平台的檔案裡",
     expHold: "還沒決定", expNote: "這個檔案要先給記帳士看過，不能直接拿去報稅。",
     expAgain: "這一期 {when}已由 {who} 匯出過，再匯出會產生新的檔案。", expXlsx: "匯出 Excel 檔", expCsv: "改用 CSV 檔", expCsvWhy: "別的程式要匯入時才用；用 Excel 打開 CSV，號碼開頭的 0 會不見。", expSummary: "另外下載：免用統一發票收據的合計（401 申報書用）",
     expLocked: "還有 {n} 張一定要你決定。決定完才能匯出。", expNoRun: "這一期還沒檢查，沒有東西可以匯出。",
@@ -205,7 +213,8 @@ const I18N = {
     demoEnd: "結束示範", demoUser: "示範",
     demoOn: "已進入示範模式：接下來的決定不會存檔", demoOff: "已結束示範，接下來的決定會存檔",
     demoFilled: "{n} 張已照建議決定（只在示範）", demoDeferred: "{n} 張先留到下期（只在示範）",
-    demoNoEdit: "示範模式還不能改欄位。先結束示範再改，或按 1 到 4 決定。", demoNoAgent: "示範模式不能改 AI 的結果，請先結束示範", demoNoRun: "示範模式不能重新檢查，請先結束示範",
+    demoNoEdit: "示範模式不能改欄位，按 1 到 4 決定。",
+    demoEndTitle: "結束示範？", demoEndBody: "這次試的 {n} 個決定不會留下。", demoEndStay: "繼續示範", demoNoAgent: "示範模式不能改 AI 的結果，請先結束示範", demoNoRun: "示範模式不能重新檢查，請先結束示範",
     demoOffer: "想先看匯出結果？用示範模式走一遍，不會存檔。",
     demoExportedTitle: "示範的申報檔已經匯出", demoExportedSub: "沒有存檔。可以重來一次，或結束示範。",
     confirmExpTitleDemo: "匯出示範的申報檔", expGoDemo: "匯出示範檔",
@@ -358,6 +367,8 @@ const I18N = {
     d_confirm: "File as read", d_nondeductible: "Don't claim the tax", d_exclude: "Leave it out", d_defer: "Next period",
     d_confirm_sub: "paper says the same", d_nondeductible_sub: "filed, tax not claimed", d_exclude_sub: "duplicate, void, not theirs", d_defer_sub: "not filed this period",
     d_confirm_tip: "The paper says the same as what was read: these numbers go into the tax file", d_nondeductible_tip: "Goes into the tax file, but its tax is not claimed (deduction code 3)",
+    d_confirm_exp: "looks right, an expense only", d_nondeductible_exp: "an expense, not in the tax file",
+    d_confirm_plat: "keep it in the download", d_nondeductible_plat: "code 3 in the download", d_exclude_plat: "take it out of the download", d_defer_plat: "take it out for this period",
     d_exclude_tip: "Does not go into the tax file (a duplicate, voided, or not this client's)", d_defer_tip: "Not filed this period; claim the tax next period (VAT Enforcement Rules Art. 29)",
     decidedAs: "Decided: {d}", change: "Change",
     showAll: "Show all fields", showKey: "Only fields with a problem",
@@ -371,7 +382,9 @@ const I18N = {
     einvNoPhoto: "This line was downloaded from the Ministry of Finance e-invoice platform, so there is no photo. Look it up on the platform if you need the details.", einvFields: "Platform data: nothing to read.",
     sameVoucher: "May be the same voucher",
     amMissing: "Not read: {f}. Fill it in from the paper.", amSum: "Net {n} plus tax {x} is {s}, not the total {t}.", amFive: "Tax {x} is not 5% of net {n}.",
-    amAsk: "File these numbers anyway?", amBack: "Go back and correct", amGo: "File these numbers",
+    amAsk: "File these numbers anyway? If the paper itself is wrong, choose “Next period” and ask your accountant.", amBack: "Go back and correct", amGo: "File these numbers",
+    ubnAsk: "If the paper is printed this way, ask your accountant first. File it with this number?", ubnGo: "File this number",
+    artTitle: "Can this tax really be claimed?", artAsk: "Entertaining, gifts and staff benefits can't be claimed, even when the company pays. Goods for resale and things the business works with can. The tax file will note that the reviewer confirmed this.", artGo: "Not a gift or treat: claim it", artAskCar: "The tax on buying a car can't be claimed. Repairs of a company car can, and so can cars a dealer buys to sell. The tax file will note that the reviewer confirmed this.", artGoCar: "A repair or for resale: claim it", artBack: "Not sure, go back",
 
     f_doc_type: "Type", f_invoice_no: "Invoice no.", f_date: "Date", f_invoice_period: "Invoice months", f_seller_name: "Seller",
     f_seller_ubn: "Seller tax ID", f_buyer_name: "Buyer", f_buyer_ubn: "Buyer tax ID", f_items: "Items", f_net: "Net",
@@ -380,6 +393,8 @@ const I18N = {
     toastOne: "{c}: {d}", toastGroup: "{n} vouchers decided: {d}", toastUndone: "Undone: {n}", undo: "Undo", taken: "decision taken back",
     paperHint: "Look at the photo on the left first. If something on the right was read wrong, click it to correct it.",
     paperHintNeed: "Fill in what is marked “Still missing” from the paper before this can be filed.",
+    paperHintDemo: "Nothing can be corrected in demo mode. If the photo says the same as the right side, decide as usual; if not, press 4.",
+    paperHintNeedDemo: "A field was not read; normally you would fill it in from the paper. In demo mode, press 4.",
     paperHintUbn: "If the tax ID is wrong on the paper itself, ask your accountant before you decide.",
     paperHintDup: "First see whether the two photos show the same voucher. If so, keep one and choose “Leave it out” for the other; if it really was bought twice, choose “File as read”.",
     sugTag: "Suggested", sugTip: "What an accountant usually decides for this problem; the decision is yours",
@@ -387,7 +402,7 @@ const I18N = {
     fEditTip: "Read wrong? Click to correct (or press C)", fSave: "Save", fCancel: "Cancel", fRevert: "Restore",
     fCorrected: "Corrected", fCorrectedTip: "Corrected from the paper by {who} · read {old}", fWas: "Read", fWasNone: "not read",
     fSaved: "{f} changed to {v} · checked again", fReverted: "{f} restored to the reading {v}", fSame: "Same as before: nothing changed",
-    fEmpty: "(blank)", fInputAria: "Correct {f}", fNeed: "Still missing", fPickType: "Choose a type",
+    fEmpty: "(blank)", fInputAria: "Correct {f}", fNeed: "Still missing", again: ". {n} more need a new decision", needsPaperOf: "Check on the paper: {f}", fPickType: "Choose a type",
     fErr_amount: "An amount is a whole number, e.g. 4652 or 4,652", fErr_invoice_no: "An invoice number is 2 letters and 8 digits, e.g. AB12345678",
     fErr_ubn: "A tax ID is 8 digits", fErr_date: "Write the date as 2026-09-14 or 115/09/14", fErr_field: "This field cannot be corrected here",
     fErr_doc_type: "Choose a type from the list", fErr_voucher_no: "A ticket or receipt number is up to 10 letters or digits",
@@ -405,15 +420,17 @@ const I18N = {
     gdTitle: "Decide the group: {r}", gdBody: "{n} vouchers to decide in this group. Each one goes into the log under your name; Undo takes them back.",
     gdPaper: "{n} more can't be decided as a group: look at the paper for each one.", gdOnlyPaper: "This group needs the paper. It can't be decided as a group; look at them one by one.",
     gdPick: "Decision for all of them", gdGo: "Decide {n} vouchers", gdMore: "and {n} more", saveFail: "This decision was not saved: {e}",
-    gdMissing: "{n} left out: a field is still missing",
+    gdMissing: "{n} left out: a field is missing, or you have to say why the tax can be claimed",
     dErr_missing_fields: "Not complete yet: {f}. Fill it in from the paper before this can be filed",
+    dErr_period: "This date can't be filed this period. Correct it if it was read wrong; if not, choose “Next period” for a later one and “Leave it out” for one over ten years old",
+    dErr_void: "The e-invoice platform says this invoice was voided: choose “Leave it out”. Correct the number if it was read wrong", dErrDemo: "Nothing can be corrected in demo mode: press 4.",
     dErr_zero_tax: "The tax is 0, so this cannot be filed yet. If the paper prints a tax, type it in; if the sale is exempt or zero-rated, choose “Leave it out” and key it by hand",
 
     kMove: "move", kDecide: "decide", kOpen: "open", kGroup: "same problem together", kDecideGroup: "decide the group", kSearch: "search",
     kUndo: "undo", kBack: "back", kReason: "reason and law", kFields: "all fields", kChange: "change",
     kEdit: "correct a field", kAccept: "take the suggestion", kFix: "correct the field", kList: "hide / show list",
 
-    docsTitle: "All vouchers", docsSub: "{n} vouchers · {m} clients", st_READY: "Filed this period", st_HOLD: "Not decided yet", st_NOT_IN_FILE: "No line needed", st_OUT: "Not filed this period", noEx: "no problem",
+    docsTitle: "All vouchers", docsSub: "{n} vouchers · {m} clients", st_READY: "Filed this period", st_HOLD: "Not decided yet", st_NOT_IN_FILE: "No line needed", st_OUT: "Not filed this period", st_PLATFORM: "E-invoice download", noEx: "no problem",
 
     logTitle: "Log", auditHead: "Check log", auditSub: "which vouchers this check read and which problems it found",
     logAdmin: "Only admins can see the check log and the activity log.", logNone: "No check yet.", howVerified: "Technical details",
@@ -430,7 +447,7 @@ const I18N = {
     confirmRunEta: "About {min} min (about {s} s each).", confirmRunLeave: "You can close this page; it picks up again when you come back. But do not close the black window.",
     start: "Start the check", cancel: "Cancel", close: "Close",
     confirmExpTitle: "Export this period's tax file",
-    expReady: "Filed this period", expNonded: "of which tax not claimed", expExclude: "Leave it out", expDefer: "Next period", expNotIn: "No line needed anyway",
+    expReady: "Filed this period", expNonded: "of which tax not claimed", expExclude: "Leave it out", expDefer: "Next period", expNotIn: "No line needed anyway", expPlat: "In the e-invoice download",
     expHold: "Not decided yet", expNote: "Have your accountant check this file first. Do not file it as it is.",
     expAgain: "{who} already exported this period {when}. Exporting again makes a new file.", expXlsx: "Export to Excel", expCsv: "Use a CSV file instead", expCsvWhy: "Only for importing into another program; a CSV opened in Excel loses the 0 at the start of a number.", expSummary: "Also: receipt totals for the 401 return",
     expLocked: "{n} still need your decision. You can export once they are decided.", expNoRun: "This period has not been checked; there is nothing to export.",
@@ -447,7 +464,8 @@ const I18N = {
     demoEnd: "End demo", demoUser: "demo",
     demoOn: "Demo mode is on: decisions from here are not saved", demoOff: "Demo ended: decisions are saved again",
     demoFilled: "{n} vouchers decided as suggested (demo only)", demoDeferred: "{n} vouchers left for the next period (demo only)",
-    demoNoEdit: "Fields can't be corrected in demo mode yet. End the demo to correct one, or press 1 to 4 to decide.", demoNoAgent: "The AI's result can't be changed in demo mode. End the demo first.", demoNoRun: "End the demo before checking again",
+    demoNoEdit: "Fields can't be corrected in demo mode. Press 1 to 4 to decide.",
+    demoEndTitle: "End the demo?", demoEndBody: "The {n} decisions you tried will not be kept.", demoEndStay: "Keep going", demoNoAgent: "The AI's result can't be changed in demo mode. End the demo first.", demoNoRun: "End the demo before checking again",
     demoOffer: "Want to see the export first? Go through it in demo mode; nothing is saved.",
     demoExportedTitle: "The demo tax file is exported", demoExportedSub: "Nothing was saved. Start over, or end the demo.",
     confirmExpTitleDemo: "Export a demo tax file", expGoDemo: "Export the demo file",
@@ -518,8 +536,8 @@ const RULES_TEXT = {
     zh: { v: "兩家客戶有同一張", why: "同一張單據出現在兩家客戶的資料夾，只能算在其中一家。", check: "問清楚這張是哪一家的；另一家選「這張不報」。" },
     en: { v: "Same voucher under two clients", check: "Ask which client it belongs to; choose “Leave it out” for the other." } },
   S19_NONDEDUCTIBLE: {
-    zh: { v: "這張的稅不能扣", why: "品項看起來是交際應酬、員工福利，或不是公司業務用的，稅不能扣。", check: "確定是公司業務用，或買來要賣的，選「照這樣報」；不是就選「不能扣稅」。" },
-    en: { v: "This tax can't be claimed", check: "If it was bought for the business or for resale, choose “File as read”; otherwise choose “Don't claim the tax”." } },
+    zh: { v: "這張的稅不能扣", why: "品項看起來是交際應酬、員工福利，或不是公司業務用的，稅不能扣。", check: "買來賣的，或做生意要用到的，選「照這樣報」；請客、送禮、員工福利，選「不能扣稅」。" },
+    en: { v: "This tax can't be claimed", check: "Goods for resale or things the business works with: choose “File as read”. Entertaining, gifts and staff benefits: choose “Don't claim the tax”." } },
   OVER_LIMIT: {
     zh: { v: "超過這家客戶設定的上限", why: "金額超過這家客戶設定的單筆上限。", check: "確認這筆有沒有核准。" },
     en: { v: "Over this client's limit", check: "Check that this expense was approved." } },
@@ -530,8 +548,8 @@ const RULES_TEXT = {
     zh: { v: "有欄位要對照紙本", why: "有的字只有一種讀法讀到，或整張讀不到，程式沒有把握。", check: "標出來的欄位，跟照片對一次；讀錯了就點來改。" },
     en: { v: "A field needs the paper", check: "Compare the marked fields with the photo; correct what was read wrong." } },
   AMOUNT_MISMATCH: {
-    zh: { v: "金額加總對不起來", why: "銷售額加稅額不等於總計，或稅額不是銷售額的 5%。", check: "跟照片對一次銷售額、稅額和總計；讀錯了就點來改。" },
-    en: { v: "Amounts don't add up", check: "Compare net, tax and total with the photo; correct what was read wrong." } },
+    zh: { v: "金額對不起來", why: "銷售額加稅額要等於總計，稅額要是銷售額的 5%。", check: "跟照片對一次銷售額、稅額和總計，讀錯了就點來改。紙本就印錯，先選「留到下期」，問記帳士。" },
+    en: { v: "Amounts don't add up", check: "Compare net, tax and total with the photo; correct what was read wrong. If the paper itself is wrong, choose “Next period” and ask your accountant." } },
   ZERO_TAX: {
     zh: { v: "稅額是 0", title: "稅額是 0，要對照紙本", why: "稅額 0 有三種可能：真的免稅或零稅率、發票沒有單獨印稅額、稅額沒讀到。照片上分不出來，所以先不放進申報檔。", check: "紙本有印稅額就填上。沒有印銷售額和稅額（都含在總計裡），就把這兩欄清空。真的是免稅或零稅率，選「這張不報」，另外人工輸入。" },
     en: { v: "Tax is 0", check: "If the paper prints a tax, type it in. If it prints no net and no tax line (all inside the total), clear both fields. If the sale is exempt or zero-rated, leave it out and key it by hand." } },
@@ -539,11 +557,11 @@ const RULES_TEXT = {
     zh: { v: "一張圖有兩張以上發票", title: "一張圖有兩張以上發票", why: "圖上有兩個以上不同的發票號碼。一張圖只會變成一筆，另一張會漏掉，或兩張的金額混在一起。", check: "請分開拍，一張發票一張圖，放回資料夾再檢查一次；這張選「這張不報」。其實只有一張發票，就選「照這樣報」。" },
     en: { v: "More than one invoice on the photo", check: "Photograph each invoice on its own, check the inbox again and leave this photo out. If it shows one invoice only, choose “File as read”." } },
   BUYER_NOT_CLIENT: {
-    zh: { v: "買方不是這家客戶", why: "沒有買方統一編號，或統一編號不是這家客戶的：稅不能扣，只能當費用。", check: "是這家客戶的費用，選「不能扣稅」；不是，選「這張不報」。" },
-    en: { v: "Buyer is not this client", check: "If it is this client's expense, choose “Don't claim the tax”; if not, choose “Leave it out”." } },
+    zh: { v: "買方不是這家客戶", why: "發票上的買方是別家公司，這家客戶不能扣它的稅。", check: "買方真的是別家，選「這張不報」；統一編號讀錯了就點來改。" },
+    en: { v: "Buyer is not this client", check: "If the buyer really is another company, choose “Leave it out”; if the tax ID was read wrong, correct it." } },
   BUYER_PRESUMED: {
-    zh: { v: "買方統一編號讀不到", why: "買方統一編號讀不出來，但買方名稱像是這家客戶。", check: "跟照片對一次買方統一編號，把它填上。" },
-    en: { v: "Buyer tax ID can't be read", check: "Find the buyer's tax ID on the photo and fill it in." } },
+    zh: { v: "買方統一編號讀不到", why: "沒有買方統一編號，就不知道這張的稅能不能扣。", check: "跟照片對一次買方統一編號，把它填上。紙本上真的沒有，選「這張不報」。" },
+    en: { v: "Buyer tax ID can't be read", check: "Find the buyer's tax ID on the photo and fill it in. If the paper has none, choose “Leave it out”." } },
   NOT_A_VOUCHER: {
     zh: { v: "不是發票，也不是收據", why: "這是交易明細或付款單，沒有發票號碼，不能單獨拿來報稅。", check: "找出這筆的發票或收據；這張選「這張不報」。" },
     en: { v: "Not an invoice or a receipt", check: "Find the invoice or receipt for this payment; choose “Leave it out” for this one." } },
@@ -606,7 +624,8 @@ function ruleSays(e, f, lang, tr) {
   if (e.rule_id === "AMOUNT_MISMATCH") {
     // an amount nobody read is not zero: say which one is missing instead of adding it up
     const gone = ["net", "tax"].filter((k) => f[k] == null).map((k) => tr("f_" + k));
-    if (!gone.length) return say(null, amountSays(f, tr));
+    if (!gone.length && f.total != null && Math.abs(f.net + f.tax - f.total) > 1) return say(zh ? "金額加總對不起來" : null, amountSays(f, tr));
+    if (!gone.length) return say(zh ? "稅額不是 5%" : "Tax is not 5%", amountSays(f, tr));
     return { ...say(zh ? "有金額沒讀到" : "An amount was not read", tr("amMissing", { f: gone.join(zh ? "和" : ", ") }), zh ? "照紙本把沒讀到的金額填上。" : "Fill in the missing amount from the paper."),
       why: zh ? "少了銷售額或稅額，就不知道可以扣多少稅。" : R.why };
   }
@@ -626,6 +645,16 @@ function ruleSays(e, f, lang, tr) {
       zh ? "紙本上有，就點右邊的欄位填上；真的沒有，選「這張不報」，再跟客戶要發票或收據。" : "If the paper has one, fill it in on the right; if not, choose “Leave it out” and ask the client for an invoice or a receipt."),
       why: zh ? "看不出是誰開的單據，不能單獨拿來報稅。" : R.why };
   }
+  if (e.rule_id === "BUYER_NOT_CLIENT" && !f.buyer_ubn) {
+    return { ...say(zh ? "沒有買方統一編號" : "No buyer tax ID", zh ? "發票上沒有印買方統一編號，稅不能扣，只能當公司的費用。" : "The invoice prints no buyer tax ID: its tax can't be claimed, it is an expense only.",
+      zh ? "是公司的費用，選「不能扣稅」；是私人買的，選「這張不報」。" : "If it is a company expense, choose “Don't claim the tax”; if it was a private purchase, choose “Leave it out”."),
+      why: zh ? "要扣稅的發票，上面一定要有買方的統一編號。" : R.why };
+  }
+  if (e.rule_id === "TRANSPORT_TICKET" && p.kind === "air_or_sea") {
+    return { ...say(zh ? "機票或船票：看是不是國內線" : "Air or ship ticket: domestic or not?", zh ? "國內線的票價含 5% 的稅，出差用的可以扣；國際線和離島航線沒有稅可以扣。" : "A domestic fare includes 5% VAT, claimable for a business trip; an international or outlying-island fare has none.",
+      zh ? "國內線、員工出差用的，選「照這樣報」；國際線或離島航線，選「這張不報」。" : "Domestic and for a business trip: choose “File as read”. International or outlying islands: choose “Leave it out”."),
+      why: zh ? "國際運輸適用零稅率，離島航線免稅，票價裡沒有稅。" : R.why };
+  }
   if (e.rule_id === "DUP_PRIOR_FILING" && e.exported_at) {
     const day = String(e.exported_at).slice(0, 10);
     return say(null, zh ? `${day} 從這個程式匯出過，不一定真的報了。` : `Exported from this program on ${day}; it may not have been filed.`);
@@ -638,6 +667,7 @@ function ruleSays(e, f, lang, tr) {
     const maybe = e.severity === "warning", w = hant(p.keyword);
     const v = maybe ? (zh ? "這張的稅可能不能扣" : "This tax may not be claimable") : null;
     if (!kind) return say(v);
+    if (p.repair) return say(v, zh ? `品名有「${w}」，像是車子的修理或保養：公司業務要用的車，修理費的稅可以扣；私人的車不行。` : "It looks like a car repair: the tax can be claimed if the business needs the car, not for a private car.");
     const why = w ? (zh ? `品名有「${w}」，` : `The items say “${w}”: `) : (zh ? "看品項，" : "From the items: ");
     return say(v, maybe ? (zh ? `${why}如果屬於${kind}，稅不能扣；買來賣的就可以扣。` : `${why}if this was ${kind}, the tax can't be claimed; if it was bought for resale, it can.`)
       : (zh ? `${why}屬於${kind}，稅不能扣。` : `${why}${kind}, so the tax can't be claimed.`));
@@ -649,7 +679,10 @@ function ruleSays(e, f, lang, tr) {
         zh ? `日期是 ${f.date}。比這一期早的單據，可以延到這一期扣稅，但要確認之前沒報過。` : `Dated ${f.date}. An earlier voucher can still be claimed this period, as long as it was not filed before.`,
         zh ? "之前沒報過，選「照這樣報」；報過了，選「這張不報」。" : "Not filed before: choose “File as read”. Already filed: choose “Leave it out”."),
       late: () => say(zh ? "日期比這一期晚" : "Dated after this period",
-        zh ? `日期是 ${f.date}，要留到下期再報。` : `Dated ${f.date}: it belongs to the next period.`, zh ? "選「留到下期」。" : "Choose “Next period”."),
+        zh ? `日期是 ${f.date}，要留到下期再報。` : `Dated ${f.date}: it belongs to the next period.`, zh ? "選「留到下期」。日期讀錯了就點來改。" : "Choose “Next period”, or correct the date if it was read wrong."),
+      old: () => say(zh ? "日期超過十年" : "More than ten years old",
+        zh ? `日期是 ${f.date}。超過十年的單據不能再扣稅。` : `Dated ${f.date}: after ten years the tax can no longer be claimed.`,
+        zh ? "先看照片上的年份，讀錯了就點來改；真的超過十年，選「這張不報」。" : "Check the year on the photo and correct it if it was read wrong; if it really is that old, choose “Leave it out”."),
       label: () => say(zh ? "發票印的月份和日期對不上" : "The invoice's months and its date don't match",
         zh ? `發票印的是 ${months} 月，日期卻是 ${f.date}。` : `The invoice is printed for months ${months}, but it is dated ${f.date}.`,
         zh ? "跟照片對一次月份和日期；日期讀錯了就點來改。" : "Compare the months and the date with the photo; correct the date if it was read wrong."),
@@ -680,10 +713,13 @@ const SUGGEST = {
 const periodLabel = (e) => e.rule_id === "PERIOD_MISMATCH" && (e.evidence_fields || []).includes("invoice_period");
 // one reading only, and its check digit is wrong too (rules.py run_rules, 1.): the message is the one place that says so
 const badCheckDigit = (e) => e.rule_id === "READ_REVIEW" && /check digit is wrong/.test(e.message || "");
-const needsPaper = (e) => PAPER_FIRST.has(e.rule_id) || unsureDup(e) || periodLabel(e);
+// an air or ship ticket (the route is on it), or a date over ten years old (more likely a year read wrong)
+const lookAgain = (e) => (e.rule_id === "TRANSPORT_TICKET" && e.severity === "hold") || (e.rule_id === "PERIOD_MISMATCH" && e.params?.kind === "old");
+const needsPaper = (e) => PAPER_FIRST.has(e.rule_id) || unsureDup(e) || periodLabel(e) || lookAgain(e);
 // a date after the filing period goes to the next one; an earlier date can still be claimed now (Art. 29)
-const suggestFor = (exs) => (exs.some(needsPaper) ? null
-  : exs[0].rule_id === "PERIOD_MISMATCH" && exs[0].severity !== "warning" ? "defer" : SUGGEST[exs[0].rule_id] || "confirm");
+const isLate = (e) => e.rule_id === "PERIOD_MISMATCH" && e.severity !== "warning" && !periodLabel(e);
+const suggestFor = (exs, f) => (exs.some(needsPaper) ? null
+  : isLate(exs[0]) ? "defer" : exs[0].rule_id === "BUYER_NOT_CLIENT" && f?.buyer_ubn ? "exclude" : SUGGEST[exs[0].rule_id] || "confirm");
 
 // ---- what was read, for the eye only: result.json and the export keep the reader's own text ----
 // Simplified characters the reader writes, as Traditional: GB2312 level 1 characters that Big5 does not have, so no
@@ -722,7 +758,7 @@ Object.assign(I18N.zh, {
   gUbnLead: "每家店都有一組 8 個數字的統一編號。", gUbnAsk: "這 2 張是同一家店開的，有 1 張的賣方統編印錯了。哪一張？",
   gUbnV: "41110459 是錯的。", gUbnWhy: "統一編號有固定算法，這一組算不過，另一張的 41120459 算得過。只差一個數字，人很難看出來，電腦每一張都會算。",
   gUbnShort: "統一編號印錯一個數字",
-  gEndTitle: "你猜對 {k} 題，共 {n} 題", gEndLine: "這 {n} 個問題，電腦都自己抓到了。報稅前把每張發票檢查一遍，就是它在做的事。",
+  gEndTitle: "你猜對 {k} 題，共 {n} 題", gEndLine: "這 {n} 個問題，電腦都自己找出來了，再交給人決定。報稅前把每張發票檢查一遍，就是它在做的事。",
   gYouRight: "你猜對了", gYouPicked: "你選第 {n} 張", gYouSkipped: "你直接看了答案",
   gEndAll: "同一批範例，這一期有 {n} 張發票和收據。電腦全部讀過，結果是：",
   gEndMust: "張一定要人決定", gEndLook: "張建議看一下", gEndOk: "張沒有發現問題", gSee: "看它怎麼檢查這 {n} 張",
@@ -745,7 +781,7 @@ Object.assign(I18N.en, {
   gUbnLead: "Every shop has an 8-digit tax ID.", gUbnAsk: "Same shop on both, but 1 seller tax ID (賣方統編) is misprinted. Which one?",
   gUbnV: "41110459 is wrong.", gUbnWhy: "Tax IDs follow a fixed sum. This one fails it; 41120459 on the other invoice passes. One digit apart is hard to spot, and the computer checks every invoice.",
   gUbnShort: "Tax ID with one wrong digit",
-  gEndTitle: "You got {k} of {n}", gEndLine: "The computer caught all {n} by itself. That is what it does: it checks every invoice before you file.",
+  gEndTitle: "You got {k} of {n}", gEndLine: "The computer found all {n} by itself and leaves the decision to a person. That is what it does: it checks every invoice before you file.",
   gYouRight: "You got it", gYouPicked: "You picked invoice {n}", gYouSkipped: "You went straight to the answer",
   gEndAll: "The same sample period has {n} invoices and receipts. The computer read them all:",
   gEndMust: "need a person to decide", gEndLook: "worth a look", gEndOk: "nothing found", gSee: "See how it checked all {n}",

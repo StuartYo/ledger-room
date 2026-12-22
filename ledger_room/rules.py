@@ -105,6 +105,10 @@ CITE_ART38_TRANSPORT = [
               "high-speed rail, ships and aircraft issued to employees on business trips; input tax = total x 5% / "
               "(1 + 5%), rounded to the dollar", "url": ART38_URL},
 ]
+CITE_ART7_INTERNATIONAL = {"label": "VAT Act Art. 7(5): international transport is zero-rated, so its fare has no input tax to claim",
+                           "url": LAW + "G0340080&flno=7"}
+CITE_CAR_REPAIR = {"label": "MOF ruling 台財稅第800453828號 (1991-11-30): the input tax on repairs of a passenger car needed for the "
+                            "business is deductible", "url": "https://law-out.mof.gov.tw/LawContent.aspx?id=GL007508"}
 CITE_ART38_CUSTOMS = [
     {"label": "VAT Enforcement Rules Art. 38(1)(2): the deduction copy of the customs-collected VAT payment "
               "certificate (海關代徵營業稅繳納證扣抵聯)", "url": ART38_URL},
@@ -304,6 +308,8 @@ S19_MODEL_CATEGORIES = {c for c, _, _ in S19_LEXICON}
 # business costs. A match on these words is reported as "to confirm", not as a finding.
 TO_CONFIRM_KW = {"紅酒", "红酒", "威士忌", "高粱", "啤酒", "調酒", "调酒", "清酒", "葡萄酒", "香檳", "梅酒", "燒酎", "雞尾酒",
                  "宴客", "宴請", "宴请", "餐敘", "喜宴", "員工聚餐"}
+# Art. 19(1)(5) is about buying the car. Repairs of a car the business needs are deductible (CITE_CAR_REPAIR).
+CAR_REPAIR_KW = ("修理", "維修", "维修", "保養", "保养")
 
 EXPENSE_LEXICON: list[tuple[str, list[str]]] = [
     ("taxi", ["計程車", "車資", "乘車", "叫車"]),
@@ -343,6 +349,7 @@ class Doc:
     small_business_receipt: bool = False   # a plain receipt that prints 免用統一發票 (issuer exempt from uniform invoices)
     uncertain: dict = field(default_factory=dict)   # field -> why it is not confirmed on the page
     tax_voucher_kind: str | None = None    # transport_ticket | customs_payment | None (other_voucher_kind)
+    air_or_sea: bool = False    # the page has words of an air or ship ticket (air_or_sea)
 
 
 @dataclass
@@ -465,6 +472,10 @@ SELLER_LEXICON: list[tuple[str, list[str]]] = [
 ]
 
 
+def car_repair(d: Doc, category: str | None) -> bool:
+    return category == "passenger_car" and any(k in doc_text(d) for k in CAR_REPAIR_KW)
+
+
 def expense_category(d: Doc, client_name: str | None = None) -> tuple[str | None, str | None]:
     text = doc_text(d)
     for cat, kws in EXPENSE_LEXICON:
@@ -509,6 +520,15 @@ _ROUTE = re.compile(r"[一-鿿]{2,4}(?:→|->|－|—|~|～|-)[一-鿿]{2,4}")
 TAXI_KW = ("計程車", "计程车", "TAXI", "車隊", "车队", "叫車", "叫车")
 # 海關代徵營業稅繳納證: the customs office collects VAT on imports and issues a payment certificate (format code 28)
 CUSTOMS_KW = ("代徵", "代征", "營業稅繳納證", "营业税缴纳证", "繳納證", "缴纳证")
+
+
+# Fares that may be for a journey abroad or to an outlying island: those carry no VAT, a domestic fare includes 5%.
+AIR_SEA_KW = ("航空", "登機", "登机", "機票", "机票", "BOARDINGPASS", "航班", "船票", "客輪", "客轮", "渡輪", "渡轮", "輪船", "轮船")
+
+
+def air_or_sea(text: str) -> bool:
+    t = (text or "").replace(" ", "").replace("　", "").upper()
+    return any(k in t for k in AIR_SEA_KW)
 
 
 def other_voucher_kind(text: str, doc_type: str | None = None) -> str | None:
@@ -588,6 +608,12 @@ def buyer_presumed(d: Doc, client: dict) -> bool:
     """Buyer UBN unreadable on a triplicate invoice, but the printed buyer name looks like this client."""
     return (d.buyer_ubn is None and d.doc_type == "triplicate_invoice"
             and name_sim(d.buyer_name, client.get("name")) >= 0.7)
+
+
+def buyer_unread(d: Doc) -> bool:
+    """A uniform invoice whose buyer UBN is on the paper but was not read (pipeline.to_rule_doc): nobody knows yet whether
+    its tax can be claimed. An invoice that prints no buyer at all is BUYER_NOT_CLIENT instead."""
+    return d.doc_type in TAX_VOUCHERS and not d.buyer_ubn and bool(d.uncertain.get("buyer_ubn"))
 
 
 def amounts_inconsistent(net, tax, total) -> bool:
@@ -792,7 +818,13 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
             if cat:
                 art = next(a for cc, a, _ in S19_LEXICON if cc == cat)
                 why = f"keyword '{kw}'" if kw else "model-suggested category (no keyword match; confirm)"
-                if kw in TO_CONFIRM_KW:
+                if car_repair(d, cat):
+                    out.append(Exception_(d.doc_id, d.client_id, "S19_NONDEDUCTIBLE", "warning",
+                                          f"To confirm: input tax NT${tax:,} on the repair of a passenger car is deductible if the "
+                                          f"business needs the car; it is not for a private car ({why}).", ["items", "note"],
+                                          confidence=conf, citations=RULES["S19_NONDEDUCTIBLE"]["citations"] + [CITE_CAR_REPAIR],
+                                          params={"category": cat, "keyword": kw, "repair": True}))
+                elif kw in TO_CONFIRM_KW:
                     out.append(Exception_(d.doc_id, d.client_id, "S19_NONDEDUCTIBLE", "warning",
                                           f"To confirm: input tax NT${tax:,} is not deductible if this was entertainment "
                                           f"or a staff benefit (Art. 19(1) {art}); {why}. Deductible if bought for resale "
@@ -805,10 +837,10 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
 
         # 7. deductibility of the voucher itself (Art. 19(1)(1), Art. 33)
         if d.doc_type in TAX_VOUCHERS:
-            if buyer_presumed(d, c):
-                out.append(Exception_(d.doc_id, d.client_id, "BUYER_PRESUMED", "hold",
-                                      f"Buyer UBN not readable; printed buyer name '{d.buyer_name}' looks like this client. "
-                                      "Held: not deducted until the UBN is checked on the paper.", ["buyer_ubn"]))
+            if buyer_presumed(d, c) or buyer_unread(d):
+                out.append(Exception_(d.doc_id, d.client_id, "BUYER_PRESUMED", "hold", "Buyer UBN not readable"
+                                      + (f"; printed buyer name '{d.buyer_name}' looks like this client" if buyer_presumed(d, c) else "")
+                                      + ". Held: not deducted until the UBN is checked on the paper.", ["buyer_ubn"]))
             elif d.buyer_ubn and d.buyer_ubn != c["ubn"]:
                 out.append(Exception_(d.doc_id, d.client_id, "BUYER_NOT_CLIENT", "medium",
                                       f"Buyer UBN {d.buyer_ubn} is not this client's ({c['ubn']}): its input tax cannot be "
@@ -831,11 +863,16 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
                                   "confirm the importer (納稅義務人) is this client.", ["invoice_no", "net", "tax"]))
         elif d.tax_voucher_kind == "transport_ticket":
             t = transport_input_tax(d.total)
-            out.append(Exception_(d.doc_id, d.client_id, "TRANSPORT_TICKET", "warning",
+            far = d.air_or_sea or air_or_sea(doc_text(d))
+            out.append(Exception_(d.doc_id, d.client_id, "TRANSPORT_TICKET", "hold" if far else "warning",
                                   "Transport ticket (載有稅額之其他憑證, format code 22): input tax "
                                   + (f"NT${t:,} = NT${d.total:,} x 5 / 105" if d.total else "= total x 5 / 105 (total not read)")
-                                  + ". Confirm this was an employee's business trip; otherwise it is not deductible.",
-                                  ["total"]))
+                                  + (" on a domestic route only. An international fare is zero-rated and an outlying-island fare is "
+                                     "exempt: neither has input tax to claim. Check the route on the ticket, and" if far else ".")
+                                  + (" confirm" if far else " Confirm") + " this was an employee's business trip; otherwise it is not "
+                                  "deductible.", ["total"],
+                                  citations=RULES["TRANSPORT_TICKET"]["citations"] + [CITE_ART7_INTERNATIONAL] if far else None,
+                                  params={"kind": "air_or_sea"} if far else None))
             if not d.seller_ubn and not d.uncertain.get("seller_ubn"):
                 out.append(Exception_(d.doc_id, d.client_id, "READ_REVIEW", "review",
                                       "Carrier's UBN not found on the ticket; key it in (the media file needs the "
@@ -863,9 +900,10 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
             out.append(Exception_(d.doc_id, d.client_id, "AMOUNT_MISMATCH", "hold",
                                   f"Net NT${d.net:,} + tax NT${d.tax:,} (total NT${d.total if d.total is not None else 0:,}) "
                                   "do not add up, or the tax is not 5% of the net. Probably a misread amount; held until "
-                                  "corrected.", ["net", "tax", "total"]))
-        elif (d.doc_type in TAX_VOUCHERS and d.buyer_ubn == c["ubn"]
-              and (d.net is None or d.tax is None or (d.doc_type == "two_part_register" and d.total is None))):
+                                  "corrected.", ["net", "tax", "total"],
+                                  params={"kind": "sum" if abs(d.net + d.tax - d.total) > 1 else "rate"}))
+        elif (d.doc_type in TAX_VOUCHERS and d.buyer_ubn == c["ubn"]      # a two-part invoice prints its total only (Art. 38(4))
+              and (d.total is None if d.doc_type == "two_part_register" else d.net is None or d.tax is None)):
             out.append(Exception_(d.doc_id, d.client_id, "AMOUNT_MISMATCH", "hold",
                                   "Net or tax not read on a voucher this client would deduct; held until both are filled in.",
                                   ["net", "tax", "total"]))
@@ -902,7 +940,12 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
         # 6. period
         p0, p1 = date.fromisoformat(c["period"][0]), date.fromisoformat(c["period"][1])
         if d.date:
-            if d.date < p0:
+            if (d.date.year + 10, d.date.month, d.date.day) < (p0.year, p0.month, p0.day):
+                out.append(Exception_(d.doc_id, d.client_id, "PERIOD_MISMATCH", "medium",
+                                      f"Dated {d.date.isoformat()}, more than ten years before the filing period {p0}..{p1}: too late "
+                                      "to claim (Enforcement Rules Art. 29), unless the date was misread.",
+                                      ["date"], citations=CITE_PERIOD_EARLY, params={"kind": "old"}))
+            elif d.date < p0:
                 # a warning, not an error: Art. 29 lets input tax be claimed in a later period
                 out.append(Exception_(d.doc_id, d.client_id, "PERIOD_MISMATCH", "warning",
                                       f"Dated {d.date.isoformat()}, before the filing period {p0}..{p1}. Allowed as a "

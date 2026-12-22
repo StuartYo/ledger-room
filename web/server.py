@@ -520,7 +520,8 @@ def review_log(run: str) -> AuditLog:
 def carry_over_decisions(set_name: str, run_id: str, result: dict) -> int:
     """A new check of the same inbox keeps what the reviewers did on the last check they worked on: the values they typed,
     the agent fixes they rejected and their decisions. Only for the same photo (SHA-256 in both audit logs): a typed value
-    only over the same machine reading, a decision only when every reading and every rule is the same as before. Each
+    only over the same machine reading, a decision only when every reading, every rule and the filing period are the same as
+    before. Each
     carried item is a new entry in this run's review log, naming the earlier run and who did it. A typed value that no
     longer sits on the same reading is not carried; the voucher then waits for a person. Returns the decisions carried."""
     rd = OUT / "runs"
@@ -550,6 +551,8 @@ def carry_over_decisions(set_name: str, run_id: str, result: dict) -> int:
     def photos(run: str) -> dict[str, str]:
         return {e["doc_id"]: e.get("sha256") or f"unreadable in {run}" for e in review_entries(run, "audit_log.jsonl")
                 if e.get("event") == "doc_read"}
+
+    period_old, period_new = ({c["id"]: c.get("period") for c in r.get("clients", [])} for r in (old, result))
 
     def carry(event: str, was: dict, **kw) -> None:
         review_log(run_id).add(event, note=was.get("note") or "", user=was.get("user"), role="carried over",
@@ -592,8 +595,10 @@ def carry_over_decisions(set_name: str, run_id: str, result: dict) -> int:
                 for f in corrections.EDITABLE)
         else:
             same = doc in now               # a line of the platform download
-        if same and now.get(doc) == before.get(doc):
-            carry("review", d, doc_id=doc, decision=d["decision"], decided_at=d.get("ts"))
+        client = doc.split("/")[0]          # "next period" and "file it" were said about the period of that check
+        if same and now.get(doc) == before.get(doc) and period_old.get(client) == period_new.get(client):
+            carry("review", d, doc_id=doc, decision=d["decision"], decided_at=d.get("ts"),
+                  **{k: d[k] for k in ("art19", "problems") if d.get(k) is not None})
             n += 1
     if n or n_fields:
         oplog("review_carried_over", run_id=run_id, from_run=prev, n=n, n_fields=n_fields)
@@ -614,7 +619,7 @@ def review_state(run: str) -> tuple[dict[str, dict], list[dict]]:
             if e.get("decision") == "undo":
                 dec.pop(e["doc_id"], None)
             else:
-                dec[e["doc_id"]] = {k: e.get(k) for k in ("decision", "user", "note", "ts")}
+                dec[e["doc_id"]] = {k: e.get(k) for k in ("decision", "user", "note", "ts", "art19", "problems")}
         elif e.get("event") == "export":
             exports.append({k: e.get(k) for k in ("user", "ts", "counts")})
     return dec, exports
@@ -672,12 +677,22 @@ def corrected_result(result: dict, run: str) -> dict:
 
 
 def standing_decisions(result: dict, run: str) -> dict[str, dict]:
-    """review_state's decisions without the "file it" ones that have no effect (any more): the voucher misses a field, or
-    another period's export has claimed it since."""
+    """review_state's decisions without the "file it" ones that do not hold (any more): the voucher misses something, another
+    period's export has claimed it since, or it has a problem now that was not there when the person decided."""
     missing = missing_of(result)
     late = {e["doc_id"]: e["exported_at"] for e in result.get("exceptions", []) if e.get("exported_at")}
-    return {k: v for k, v in review_state(run)[0].items()
-            if v["decision"] not in ("confirm", "nondeductible") or (k not in missing and (v["ts"] or "") >= late.get(k, ""))}
+
+    def holds(doc: str, v: dict) -> bool:
+        if doc in missing or (v["ts"] or "") < late.get(doc, ""):
+            return False
+        return v["problems"] is None or set(export.problems(result, doc)) <= set(v["problems"])     # None: an older log
+    return {k: v for k, v in review_state(run)[0].items() if v["decision"] not in ("confirm", "nondeductible") or holds(k, v)}
+
+
+def review_of(result: dict, run: str) -> dict[str, dict]:
+    """The standing decisions as the export takes them (export.apply_review)."""
+    return {k: {"decision": v["decision"], "user": v["user"], "note": v.get("note") or "", "art19": v.get("art19")}
+            for k, v in standing_decisions(result, run).items()}
 
 
 def missing_of(result: dict) -> dict[str, list[str]]:
@@ -896,7 +911,7 @@ class H(BaseHTTPRequestHandler):
             result = effective_result(json.loads(rp.read_text(encoding="utf-8")), run)
             exports = review_state(run)[1]
             try:
-                status = {r["doc_id"]: r["status"] for r in export.rows(result)}
+                status = {r["doc_id"]: r["status"] for r in export.reviewed_rows(result, {})}
             except (KeyError, TypeError, ValueError):
                 status = {}
             missing = missing_of(result)
@@ -919,11 +934,11 @@ class H(BaseHTTPRequestHandler):
             rp = self._inside(rdir / "result.json", OUT / "runs")
             if rp is None:
                 return self._json({"error": "not found"}, 404)
-            corr = corrections_of(run)
             oplog("export_summary_csv", user=s["user"], run_id=run, ip=self._ip())
-            if corr or overrides_of(run):    # corrected amounts change the totals: built from the corrected result
+            if corrections_of(run) or overrides_of(run) or review_state(run)[0]:    # what people did changes the totals
+                result = effective_result(json.loads(rp.read_text(encoding="utf-8")), run)
                 tmp = rdir / f"export_summary.{threading.get_ident()}.tmp"
-                export.write_summary_csv(effective_result(json.loads(rp.read_text(encoding="utf-8")), run), tmp)
+                export.write_summary_csv(result, tmp, review_of(result, run))
                 b = tmp.read_bytes()
                 tmp.unlink(missing_ok=True)
                 self._headers("text/csv; charset=utf-8", len(b), 200,
@@ -951,11 +966,10 @@ class H(BaseHTTPRequestHandler):
             if "docs" in result and "clients" in result:
                 result = effective_result(result, run)     # the reviewers' field corrections, rules checked again
                 # the reviewers' decisions (review.jsonl) applied; the export itself goes into that log too
-                review = {k: {"decision": v["decision"], "user": v["user"], "note": v.get("note") or ""}
-                          for k, v in standing_decisions(result, run).items()}
+                review = review_of(result, run)
                 text = export.reviewed_csv_text(result, review)
                 counts: dict[str, int] = {}
-                for r in export.rows(result, review):
+                for r in export.reviewed_rows(result, review):
                     counts[r["status"]] = counts.get(r["status"], 0) + 1
                 review_log(run).add("export", user=s["user"], counts=counts, reviewed=len(review), masked=not clear,
                                     corrected_fields=result.get("summary", {}).get("n_corrected_fields", 0),
@@ -969,7 +983,7 @@ class H(BaseHTTPRequestHandler):
                 if fmt != "csv" and q.get("lang") == "en":       # in English: the CSV's own columns
                     book = voucher_export.csv_as_xlsx(text)
                 elif fmt != "csv":
-                    book = filing_sheet.xlsx(result, export.rows(result, review), None if clear else privacy.personal_names(result))
+                    book = filing_sheet.xlsx(result, export.reviewed_rows(result, review), None if clear else privacy.personal_names(result))
                     xlsx_name = sheet_name(run, result)
                 if fmt == "both":       # the page saves one and shows the lines of the other: one export, one entry on record
                     return self._json({"csv": {"name": csv_name, "csv": text},
@@ -1215,25 +1229,27 @@ class H(BaseHTTPRequestHandler):
         known = ({d.get("doc_id") for d in stored.get("docs", [])}
                  | {e.get("doc_id") for e in (stored.get("period_check") or {}).get("exceptions", [])})
         review = {}
-        for doc, dec in raw.items():
-            if doc not in known or dec not in export.DECISIONS:
+        for doc, dec in raw.items():        # {"decision", "art19"}, as POST /api/review takes them
+            dec = dec if isinstance(dec, dict) else {"decision": dec}
+            if doc not in known or dec.get("decision") not in export.DECISIONS:
                 return self._json({"error": "unknown document or decision", "doc_id": str(doc)[:200]}, 400)
-            review[doc] = {"decision": dec, "user": "demo", "note": "demo mode, not logged"}
+            review[doc] = {"decision": dec["decision"], "art19": dec.get("art19") is True, "user": "demo",
+                           "note": "demo mode, not logged"}
         result = effective_result(stored, run)
         names = privacy.personal_names(result)
         media = privacy.mask_csv(export.reviewed_csv_text(result, review), names)
         counts: dict[str, int] = {}
-        for r in export.rows(result, review):
+        for r in export.reviewed_rows(result, review):
             counts[r["status"]] = counts.get(r["status"], 0) + 1
         import csv
         import io
         buf = io.StringIO()
         w = csv.DictWriter(buf, fieldnames=export.SUMMARY_COLUMNS, lineterminator="\r\n")
         w.writeheader()
-        w.writerows(export.period_summary(result))
+        w.writerows(export.period_summary(result, review))
         summary = privacy.mask_csv("﻿" + buf.getvalue(), names)
         en = body.get("lang") == "en"
-        book = voucher_export.csv_as_xlsx(media) if en else filing_sheet.xlsx(result, export.rows(result, review), names)
+        book = voucher_export.csv_as_xlsx(media) if en else filing_sheet.xlsx(result, export.reviewed_rows(result, review), names)
         return self._json({"demo": True, "logged": False, "counts": counts, "reviewed": len(review),
                            "xlsx": {"name": f"ledger_room_{run}_DEMO.xlsx" if en else sheet_name(run, result, demo=True),
                                     "b64": base64.b64encode(book).decode("ascii")},
@@ -1310,11 +1326,23 @@ class H(BaseHTTPRequestHandler):
                      | {e.get("doc_id") for e in (result.get("period_check") or {}).get("exceptions", [])})
             if doc not in known:
                 return self._json({"error": "unknown document"}, 400)
-            missing = missing_of(effective_result(result, run)).get(doc)
-            if missing and decision in ("confirm", "nondeductible"):
-                return self._json({"error": "still missing: " + ", ".join(missing), "missing": missing,
-                                   "code": "zero_tax" if missing == ["tax_type"] else "missing_fields"}, 409)
-            review_log(run).add("review", doc_id=doc, decision=decision, note=note, user=s["user"], role=s["role"])
+            said = {}
+            if decision in ("confirm", "nondeductible"):
+                now = effective_result(result, run)
+                missing = missing_of(now).get(doc)
+                if missing:
+                    return self._json({"error": "still missing: " + ", ".join(missing), "missing": missing,
+                                       "code": "zero_tax" if missing == ["tax_type"] else "missing_fields"}, 409)
+                if "docs" in now:
+                    said["problems"] = export.problems(now, doc)
+                if decision == "confirm" and any(e["doc_id"] == doc and e["rule_id"] == "S19_NONDEDUCTIBLE" for e in
+                                                 now.get("exceptions", []) + (now.get("period_check") or {}).get("exceptions", [])):
+                    # claiming this tax is a statement about what the purchase was for: only on the person's own word
+                    if body.get("art19") is not True:
+                        return self._json({"error": "say that it was for the business or for resale (art19: true), or choose "
+                                                    "nondeductible", "code": "art19"}, 409)
+                    said["art19"] = True
+            review_log(run).add("review", doc_id=doc, decision=decision, note=note, user=s["user"], role=s["role"], **said)
             oplog("review", user=s["user"], run_id=run, doc_id=doc, decision=decision, ip=self._ip())
             return self._json({"ok": True, "doc_id": doc, "decision": decision, "user": s["user"]})
         if path == "/api/demo-export":

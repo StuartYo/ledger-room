@@ -260,11 +260,14 @@ def to_rule_doc(d: dict, f: dict, prov: dict | None = None, ocr_lines: list | No
     ocr_text = " ".join(l["text"] for l in (ocr_lines or []))
     # a utility bill prints an earlier period's e-invoice number: it is not this document's number (duplicates, platform)
     utility = rules.utility_bill(ocr_text + " " + rules.fields_text(f))
+    # a three-part invoice always has a box for the buyer's UBN: an empty one is not read yet, unless a person emptied it
+    no_buyer = f.get("doc_type") == "triplicate_invoice" and not f.get("buyer_ubn") and prov.get("buyer_ubn") != "person"
     return rules.Doc(
         doc_kind="utility_bill" if utility else rules.voucher_kind(ocr_text, rules.norm_invoice_no(f.get("invoice_no"))),
         small_business_receipt=rules.small_business_receipt(ocr_text),
-        tax_voucher_kind=tax_voucher_kind(f, ocr_lines),
+        tax_voucher_kind=tax_voucher_kind(f, ocr_lines), air_or_sea=rules.air_or_sea(ocr_text),
         uncertain={**{k: prov[k] for k in ("seller_ubn", "buyer_ubn", "total") if prov.get(k) in UNCONFIRMED},
+                   **({"buyer_ubn": prov.get("buyer_ubn") or "not found"} if no_buyer else {}),
                    **(strict_uncertain(f, prov, ocr_lines, model_reply) if STRICT else {})},
         doc_id=d["doc_id"], client_id=d["client_id"], month=d["month"], doc_type=f.get("doc_type"),
         invoice_no=None if utility else rules.norm_invoice_no(f.get("invoice_no")),
@@ -292,6 +295,7 @@ class AuditLog:
         self.key = key if key is not None else keys.audit_key()
         self.prev = "0" * 64
         self.seq = 0
+        self.size = path.stat().st_size if append and path.exists() else 0     # what this object has read or written
         self.lock = threading.Lock()
         path.parent.mkdir(parents=True, exist_ok=True)
         self._rpath = str(path.resolve())
@@ -366,8 +370,22 @@ class AuditLog:
         except OSError:
             pass    # the log itself is written; a missed head update only weakens the tail check
 
+    def _catch_up(self) -> None:
+        """Another Ledger Room on the same folder may have written since: go on after its last entry, if it carries our MAC.
+        Anything else at the end is left alone, and verify_detail reports it."""
+        try:
+            e = json.loads(AuditLog.lines(self.path)[-1])
+            h, m = e.pop("hash"), e.pop("mac")
+            body = json.dumps(e, ensure_ascii=False, sort_keys=True).encode("utf-8")
+            if hmac.compare_digest(m, hmac.new(self.key, body, hashlib.sha256).hexdigest()) and e["seq"] > self.seq:
+                self.seq, self.prev = e["seq"], h
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            pass
+
     def add(self, event: str, **kw) -> None:
         with self.lock:
+            if self.path.exists() and self.path.stat().st_size != self.size:
+                self._catch_up()
             e = {"seq": self.seq + 1, "ts": datetime.now().astimezone().isoformat(timespec="seconds"), "event": event, **kw,
                  "prev": self.prev}
             body = json.dumps(e, ensure_ascii=False, sort_keys=True).encode("utf-8")
@@ -383,6 +401,7 @@ class AuditLog:
                 except OSError:
                     pass
                 raise disk_error(self.path, err) from err
+            self.size = self.path.stat().st_size
             self.seq, self.prev = e["seq"], e["hash"]     # after the write: a failed entry must not use up a number
             self._write_head()
 
@@ -752,6 +771,7 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
                   # needs them (format code 22 / 28, the period's small-business receipt total)
                   "tax_voucher_kind": rdoc_by_id[d["doc_id"]].tax_voucher_kind if d["doc_id"] in rdoc_by_id else None,
                   "small_business_receipt": rdoc_by_id[d["doc_id"]].small_business_receipt if d["doc_id"] in rdoc_by_id else False,
+                  **({"air_or_sea": True} if d["doc_id"] in rdoc_by_id and rdoc_by_id[d["doc_id"]].air_or_sea else {}),
                   **({"read_failed": failed[d["doc_id"]]} if d["doc_id"] in failed else {}),
                   **({"agent": agent_recs[d["doc_id"]]} if d["doc_id"] in agent_recs else {}),
                   **({"tier": reads[d["doc_id"]]["tier"]} if "tier" in reads[d["doc_id"]] else {})} for d in docs],

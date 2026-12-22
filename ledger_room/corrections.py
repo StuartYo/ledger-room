@@ -145,6 +145,7 @@ def _rule_docs(result: dict) -> list[rules.Doc]:
         # read from the OCR text at audit time and kept in result.json
         rd.small_business_receipt = bool(d.get("small_business_receipt"))
         rd.tax_voucher_kind = d.get("tax_voucher_kind")
+        rd.air_or_sea = bool(d.get("air_or_sea"))
         out.append(rd)
     return out
 

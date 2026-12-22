@@ -87,7 +87,9 @@ kbd + kbd { margin-left: 3px; }
 .screen { display: none; flex: 1; min-height: 0; }
 .screen.on { display: flex; flex-direction: column; gap: var(--gap); }
 .keybar { height: 36px; flex: none; display: flex; align-items: center; gap: 20px; padding: 0 32px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); overflow: hidden; white-space: nowrap; }
-.keybar span { display: inline-flex; align-items: center; gap: 6px; }
+.keybar span, .keybar button { display: inline-flex; align-items: center; gap: 6px; }
+.keybar button { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.keybar button:hover { color: var(--text); }
 .keybar kbd + kbd { margin-left: -3px; }
 
 /* shared pieces */

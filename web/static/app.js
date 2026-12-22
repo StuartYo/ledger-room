@@ -59,7 +59,9 @@ function showVal(f, v, fields) {
 }
 // what a voucher still needs before it can be filed (/api/review missing); "tax_type", a tax of 0, is settled in the tax field
 const missingOf = (id) => S.review.missing?.[id] || [];
-const needFields = (d) => [...new Set(missingOf(d?.doc_id).map((f) => (f === "tax_type" ? "tax" : f)))];
+// ("period", a date no decision can file this period, in the date field; "void" in the invoice number)
+const NEED_IN = { tax_type: "tax", period: "date", void: "invoice_no" };
+const needFields = (d) => [...new Set(missingOf(d?.doc_id).map((f) => NEED_IN[f] || f))];
 // the fields this voucher asks a person to compare with the paper: missing, read once, or named by a reason that needs the photo
 const askFields = (exs, d) => new Set([...needFields(d), ...heldFields(exs), ...exs.filter((e) => needsPaper(e) && !unsureDup(e)).flatMap((e) => e.evidence_fields || [])]);
 // the one Enter opens on a voucher without a suggestion
@@ -139,6 +141,7 @@ function citeLabel(c) {
   const m = u.match(/pcode=(\w+)&flno=([\w-]+)/);
   if (m && LAW_ZH[m[1]]) return `${LAW_ZH[m[1]]} 第 ${m[2]} 條`;
   if (u.includes("fia.gov.tw")) return "財政部財政資訊中心：統一編號檢查碼說明";
+  if (u.includes("GL007508")) return "財政部台財稅第 800453828 號函：業務要用的小客車，修理費的稅可以扣";
   if (u.includes("GL009478")) return "營業稅電子資料申報繳稅作業要點";
   if (u.includes("data.gov.tw")) return "政府資料開放平臺：營業登記資料";
   return c.label;
@@ -467,7 +470,9 @@ function items() {
     by.get(e.doc_id).exs.push(e);
   }
   const blocking = new Set(S.review.blocking || []);
-  const rank = (e) => (blocking.has(e.rule_id) || e.severity === "hold" ? 0 : 10) + (SEV[e.severity] ?? 5);
+  // the headline: what stops the voucher, then whether its tax can be claimed at all, then the fields to compare
+  const rank = (e) => (e.rule_id === "READ_REVIEW" && !badCheckDigit(e) ? 7 : blocking.has(e.rule_id) || e.severity === "hold" || isLate(e) ? 0
+    : e.rule_id === "S19_NONDEDUCTIBLE" ? 6 : 10) + (SEV[e.severity] ?? 5) / 10;
   _items = [...by.values()].map((it) => {
     const st = S.review.status?.[it.doc_id];
     it.exs.sort((a, b) => rank(a) - rank(b));
@@ -476,20 +481,28 @@ function items() {
     it.must = st ? st === "HOLD" : it.exs.some((e) => blocking.has(e.rule_id) || e.severity === "hold");
     it.dec = S.review.decisions?.[it.doc_id] || null;
     // null when the paper comes first: a reason that needs it, or a field still missing on a voucher that would be filed
-    const sug = suggestFor(it.exs), fill = FILES.includes(sug) && missingOf(it.doc_id).length > 0;
+    const d = docById(it.doc_id), f = d?.fields || {}, line = it.exs[0].line || {};     // line: of the platform download (period_check.py)
+    const sug = suggestFor(it.exs, f), fill = FILES.includes(sug) && missingOf(it.doc_id).length > 0;
     it.paper = it.exs.some(needsPaper) || fill;
     it.suggest = fill ? null : sug;
-    const d = docById(it.doc_id), f = d?.fields || {};
     it.doc = d;
-    it.inv = f.invoice_no || evValue(it.exs, "invoice_no") || null;
-    it.total = f.total ?? evValue(it.exs, "total");
-    it.tax = f.tax ?? evValue(it.exs, "tax");
+    it.inv = f.invoice_no || line.invoice_no || evValue(it.exs, "invoice_no") || null;
+    it.total = f.total ?? line.total ?? evValue(it.exs, "total");
+    it.tax = f.tax ?? line.tax ?? evValue(it.exs, "tax");
     it.type = kindOf(d);
     return it;
   });
   _itemsKey = key;
   return _items;
 }
+// the reason on one line of a list: fields to compare are named, or half of the list would say the same
+function reasonOf(it) {
+  const fs = it.primary.rule_id !== "READ_REVIEW" || it.primary.reason || badCheckDigit(it.primary) ? []
+    : [...new Set(it.exs.filter((e) => e.rule_id === "READ_REVIEW").flatMap((e) => e.evidence_fields || []))];
+  return fs.length ? t("needsPaperOf", { f: fs.slice(0, 2).map((x) => t("f_" + x)).join(S.lang === "zh" ? "、" : ", ") + (fs.length > 2 ? (S.lang === "zh" ? "等" : "…") : "") }) : says(it.primary).v;
+}
+// what a decision does here: a voucher that is an expense only, or a line of the platform download, is not filed from this list
+const decisionSub = (it, x) => { const k = `d_${x}_${it.einv ? "plat" : it.status === "NOT_IN_FILE" ? "exp" : "sub"}`; return t(I18N.zh[k] ? k : `d_${x}_sub`); };
 const itemMap = () => new Map(items().map((it) => [it.doc_id, it]));
 // ---------- the review agent (ledger_room/agent.py): a 27B with tools proposes, code verifies, a person can override ----------
 // a voucher the agent cleared: every value it changed passed the code check, the rules found nothing left, nobody undid it
@@ -549,21 +562,22 @@ const visibleRows = () => groups().flatMap((g) => (S.collapsed.has(g.key) ? [] :
 // ---------- decisions: saved at once; kept in this browser until the server has them ----------
 function applyLocal(o) {
   if (o.decision === "undo") delete S.review.decisions[o.doc_id];
-  else S.review.decisions[o.doc_id] = { decision: o.decision, user: S.me?.user, ts: new Date(o.at).toISOString(), pending: true };
+  else S.review.decisions[o.doc_id] = { decision: o.decision, art19: o.art19, user: S.me?.user, ts: new Date(o.at).toISOString(), pending: true };
 }
-// decide one voucher or a whole group; the previous state of each is kept so Undo (Z) puts it back
-function decide(docIds, decision, msg) {
+// decide one voucher or a whole group; the previous state of each is kept so Undo (Z) puts it back.
+// art19: the person said this purchase was for the business or for resale, so its tax is claimed (server: /api/review)
+function decide(docIds, decision, msg, art19) {
   if (!S.runId || !docIds.length) return;
-  const prev = docIds.map((id) => ({ id, d: S.review.decisions[id]?.decision || null }));
+  const prev = docIds.map((id) => ({ id, d: S.review.decisions[id]?.decision || null, art19: S.review.decisions[id]?.art19 }));
   const at = Date.now();
   if (S.demo) {
-    docIds.forEach((id) => applyDemo(id, decision, at));
+    docIds.forEach((id) => applyDemo(id, decision, at, art19));
     S.last = { run: S.runId, prev, demo: true };
     if (msg) toast(msg, undoLast);
     renderAll();
     return;
   }
-  docIds.forEach((id) => { const o = { run: S.runId, doc_id: id, decision, at }; S.outbox.push(o); applyLocal(o); });
+  docIds.forEach((id) => { const o = { run: S.runId, doc_id: id, decision, art19, at }; S.outbox.push(o); applyLocal(o); });
   store.set("outbox", S.outbox);
   S.last = { run: S.runId, prev };
   if (msg) toast(msg, undoLast);
@@ -586,12 +600,12 @@ function undoLast() {
   }
   const at = Date.now();
   if (L.demo) {
-    L.prev.forEach(({ id, d }) => applyDemo(id, d || "undo", at));
+    L.prev.forEach(({ id, d, art19 }) => applyDemo(id, d || "undo", at, art19));
     toast(t("toastUndone", { n: L.prev.length }));
     renderAll();
     return;
   }
-  L.prev.forEach(({ id, d }) => { const o = { run: S.runId, doc_id: id, decision: d || "undo", at }; S.outbox.push(o); applyLocal(o); });
+  L.prev.forEach(({ id, d, art19 }) => { const o = { run: S.runId, doc_id: id, decision: d || "undo", art19, at }; S.outbox.push(o); applyLocal(o); });
   store.set("outbox", S.outbox);
   toast(t("toastUndone", { n: L.prev.length }));
   renderAll();
@@ -605,7 +619,7 @@ async function flush() {
     while (S.outbox.length) {
       const o = S.outbox[0];
       try {
-        await post("api/review", { run: o.run, doc_id: o.doc_id, decision: o.decision });
+        await post("api/review", { run: o.run, doc_id: o.doc_id, decision: o.decision, art19: o.art19 });
         S.outbox.shift(); store.set("outbox", S.outbox);
         const d = S.review.decisions[o.doc_id];
         if (d && o.run === S.runId) delete d.pending;
@@ -873,7 +887,7 @@ function renderQueue() {
       <td class="pad"><i class="sdot ${it.dec ? "d" : it.must ? "" : "w"}" title="${esc(it.must ? t("must") : t("should"))}"></i></td>
       <td class="cl"><span class="cname">${esc(shortName(clientName(it.client_id)))}</span><span class="cid">${esc(it.client_id)}</span></td>
       <td class="no mono">${esc(it.inv || DOC_TYPE[S.lang]?.[it.type] || "—")}</td>
-      <td class="why"><span class="reason"><span class="rt">${esc(says(it.primary).v)}</span>${extra ? `<span class="more" title="${esc(it.exs.slice(1).map((e) => says(e).v).join("\n"))}">+${extra}</span>` : ""}</span></td>
+      <td class="why"><span class="reason"><span class="rt">${esc(reasonOf(it))}</span>${extra ? `<span class="more" title="${esc(it.exs.slice(1).map((e) => says(e).v).join("\n"))}">+${extra}</span>` : ""}</span></td>
       <td class="r num">${esc(nt(it.total))}</td><td class="r num">${esc(nt(it.tax))}</td>${last}</tr>`;
   };
   const head = (g) => {
@@ -980,7 +994,8 @@ async function decideGroup(key) {
   if (!(await ask(t("gdTitle", { r: g.label }), html, t("gdGo", { n: list.length }), okWait))) return;
   const pick = $("#confirm input[name=gd]:checked")?.value;
   if (!pick) return;
-  const go = FILES.includes(pick) ? list.filter((it) => !missingOf(it.doc_id).length) : list, left = list.length - go.length;
+  const asks = (it) => pick === "confirm" && it.exs.some((e) => e.rule_id === "S19_NONDEDUCTIBLE");       // one answer each: what it was for
+  const go = FILES.includes(pick) ? list.filter((it) => !missingOf(it.doc_id).length && !asks(it)) : list, left = list.length - go.length;
   const more = left ? gap() + t("gdMissing", { n: left }) : "";
   if (go.length) decide(go.map((it) => it.doc_id), pick, t("toastGroup", { n: go.length, d: t("d_" + pick) }) + (more && S.lang === "zh" ? "。" : more && ".") + more);
   else toast(more.trim());
@@ -1073,7 +1088,7 @@ function renderReview() {
   $("#mini").innerHTML = v.ids.map((id) => {
     const x = map.get(id), dd = docById(id) || S.inbox.docs.find((y) => y.doc_id === id) || {};
     const aok = !x && agentOk(dd);
-    const line = x ? (x.dec ? `${t("tabDone")} · ${t("d_" + x.dec.decision)}` : says(x.primary).v) : aok ? t("agentShort") : t("noEx");
+    const line = x ? (x.dec ? `${t("tabDone")} · ${t("d_" + x.dec.decision)}` : reasonOf(x)) : aok ? t("agentShort") : t("noEx");
     const tot = x ? x.total : dd.fields?.total;
     const inv = x ? x.inv : dd.fields?.invoice_no, cid = x?.client_id || dd.client_id || "";
     return `<li class="${id === docId ? "sel" : ""} ${!x || x.dec ? "done" : ""}" data-id="${esc(id)}" title="${esc(shortName(clientName(cid)) + " " + (inv || id))}"><i class="sdot ${!x ? (aok ? "a" : "n") : x.dec ? "d" : x.must ? "" : "w"}"></i>
@@ -1100,6 +1115,11 @@ function renderReview() {
   // the amber mark: only on what this voucher still needs a person to compare; a corrected field is settled
   const askMark = (x) => (asked.has(x) && !corr[x] ? `<span class="flag"><i></i>${esc(t("askPaper"))}</span>` : "");
   const names = (fs) => fs.map((x) => t("f_" + x)).join(S.lang === "zh" ? "、" : ", ");
+  // several fields to compare are one reason, not one line each: the fields themselves stay in view below
+  const plain = (e) => e.rule_id === "READ_REVIEW" && !e.reason && !badCheckDigit(e), cmp = exs.filter(plain);
+  const first = exs[0] && !plain(exs[0]) ? exs[0].evidence_fields || [] : [], left = cmp.filter((e) => !(e.evidence_fields || []).length || e.evidence_fields.some((x) => !first.includes(x)));
+  const why = exs.filter((e) => !plain(e) || e === left[0]).map((e) => (e !== left[0] ? e : { ...e, message: left.map((x) => x.message).join(" "),
+    evidence: left.flatMap((x) => x.evidence || []), evidence_fields: [...new Set(left.flatMap((x) => x.evidence_fields || []))] }));
   const block = (e, i) => {
     const R = says(e);
     const cites = (e.citations || []).filter((c) => c.url || S.lang !== "zh" || /[一-鿿]/.test(c.label)).map((c) => c.url
@@ -1118,13 +1138,13 @@ function renderReview() {
     if (i) return `<details class="exb also" data-w="${i}" ${S.whyOpen.has(i) ? "open" : ""}><summary><span class="lbl">${esc(t("also"))}</span>
         <b>${esc(R.v)}${e.rule_id === "READ_REVIEW" && R.v === ruleVerdict("READ_REVIEW") && e.evidence_fields?.length ? esc((S.lang === "zh" ? "：" : ": ") + names(e.evidence_fields)) : ""}</b>${icon("chevronDown", 14)}</summary>${st ? `<p class="alsost">${esc(st)}</p>` : ""}${pair ? rel : ""}${dl}</details>`;
     return `<div class="exb">
-      <div class="verdict">${esc(R.v)}${st ? `<small>${esc(st)}</small>` : ""}</div>${pair ? rel : ""}
+      <div class="verdict">${esc(plain(e) && it ? reasonOf(it) : R.v)}${st ? `<small>${esc(st)}</small>` : ""}</div>${pair ? rel : ""}
       <details data-w="${i}" ${S.whyOpen.has(i) ? "open" : ""}><summary>${esc(t("reasonLaw"))}${icon("chevronDown", 14)}</summary>${dl}</details></div>`;
   };
-  const A = d.agent, aok = agentOk(d);
+  const A = d.agent, aok = agentOk(d), demo = S.demo ? "Demo" : "";
   $("#viewEx").innerHTML = exs.length
-    ? `<div class="lbl"><i class="sdot ${it.must ? "" : "w"}"></i>${esc(it.must ? t("whyMust") : t("whyLook"))}</div>` + exs.map(block).join("")
-      + (it.paper && !it.dec ? `<p class="paperhint">${icon("receipt", 14)}<span>${esc(missingOf(docId).some((x) => x !== "tax_type") ? t("paperHintNeed") : asked.size ? t("paperHint") : t("paperHintDup"))}${exs.some((e) => e.rule_id === "UBN_CHECKSUM" || badCheckDigit(e)) ? gap() + esc(t("paperHintUbn")) : ""}</span></p>` : "")
+    ? `<div class="lbl"><i class="sdot ${it.must ? "" : "w"}"></i>${esc(it.must ? t("whyMust") : t("whyLook"))}</div>` + why.map(block).join("")
+      + (it.paper && !it.dec ? `<p class="paperhint">${icon("receipt", 14)}<span>${esc(t(missingOf(docId).some((x) => !NEED_IN[x]) ? "paperHintNeed" + demo : asked.size ? "paperHint" + demo : "paperHintDup"))}${exs.some((e) => e.rule_id === "UBN_CHECKSUM" || badCheckDigit(e)) ? gap() + esc(t("paperHintUbn")) : ""}</span></p>` : "")
     : aok ? `<div class="lbl"><i class="sdot a"></i>${esc(t("agHeldWas"))}</div><ul class="agwas">${(A.held_exceptions || []).map((e) =>
         `<li><s>${esc(ruleVerdict(e.rule_id))}</s>${(e.evidence_fields || []).length ? `<small>${esc(e.evidence_fields.map((x) => t("f_" + x)).join(S.lang === "zh" ? "、" : ", "))}</small>` : ""}</li>`).join("")}</ul>
         <div class="verdict agv">${icon("check", 16)}<span>${esc(t("agSumVerified"))}</span></div>`
@@ -1151,8 +1171,8 @@ function renderReview() {
         <span class="muted">${esc(it.dec.pending ? t("saving") : t("decidedBy", { who: userName(it.dec.user), when: ago(tsMs(it.dec.ts)) }))}</span><span class="sp"></span>
         <button class="btn ghost sm" id="undoOne">${icon("undo", 14)}<span>${esc(t("change"))}</span>${kbd("U")}</button></div>`
     : `<div class="lbl"><span>${esc(t(it.paper && !d.platform ? "decidePaper" : "decideLbl"))}</span>${enterDoes() ? `<span class="muted acc">${kbd("Enter")}${esc(enterDoes())}</span>` : ""}</div>
-       <div class="dgrid">${DECISIONS.map((x, n) => `<button class="dbtn ${it.suggest === x ? "sugg" : ""}" data-d="${x}" title="${esc(t("d_" + x + "_tip"))}"><kbd>${n + 1}</kbd>
-         <b>${esc(t("d_" + x))}${it.suggest === x ? `<span class="stag" title="${esc(t("sugTip"))}">${esc(t("sugTag"))}</span>` : ""}</b><small>${esc(t("d_" + x + "_sub"))}</small></button>`).join("")}</div>`;
+       <div class="dgrid">${DECISIONS.map((x, n) => `<button class="dbtn ${it.suggest === x ? "sugg" : ""}" data-d="${x}" title="${esc(it.einv || it.status === "NOT_IN_FILE" ? decisionSub(it, x) : t("d_" + x + "_tip"))}"><kbd>${n + 1}</kbd>
+         <b>${esc(t("d_" + x))}${it.suggest === x ? `<span class="stag" title="${esc(t("sugTip"))}">${esc(t("sugTag"))}</span>` : ""}</b><small>${esc(decisionSub(it, x))}</small></button>`).join("")}</div>`;
   $$("#viewDecide .dbtn").forEach((b) => (b.onclick = () => decideInViewer(b.dataset.d)));
   $("#goNext") && ($("#goNext").onclick = () => stepView(1));
   $("#agReject") && ($("#agReject").onclick = () => agentOverride("reject"));
@@ -1188,7 +1208,7 @@ function renderReview() {
         <button class="btn sm primary" type="submit">${esc(t("fSave"))}${kbd("Enter")}</button><button class="btn sm ghost" type="button" data-cancel>${esc(t("fCancel"))}${kbd("Esc")}</button>
         <div class="ferr" role="alert">${esc(S.editing.err || "")}</div></form></td></tr>`;
     }
-    const cell = EDITABLE.includes(x) && !d.platform
+    const cell = EDITABLE.includes(x) && !d.platform && !S.demo
       ? `${was}<button class="fv${o ? " fixed" : ""}" data-edit="${x}" title="${esc([once, t("fEditTip")].filter(Boolean).join("\n"))}"><span>${shown}</span>${icon("pencil", 12)}</button>${flag}${c ? `<button class="linkbtn rv" data-revert="${x}">${esc(t("fRevert"))}</button>` : ""}`
       : `${was}<span title="${esc(once)}">${shown}</span>${flag}`;
     return `<tr class="${top.has(x) ? "key" : ""}${o ? " corrected" : ""}"><td>${esc(t("f_" + x))}</td><td>${cell}</td></tr>`;
@@ -1530,11 +1550,12 @@ function cancelEdit() {
   if (f) $(`#viewFields [data-edit="${f}"]`)?.focus();
 }
 // a voucher with a field missing cannot be filed: say which, and open the first one
-const needText = (need) => t(need.every((f) => f === "tax_type") ? "dErr_zero_tax" : "dErr_missing_fields",
-  { f: need.filter((f) => f !== "tax_type").map((f) => t("f_" + f)).join(S.lang === "zh" ? "、" : ", ") });
+const needText = (need) => { const f = need.filter((x) => !NEED_IN[x]);
+  return t(need.includes("void") ? "dErr_void" : need.includes("period") ? "dErr_period" : f.length ? "dErr_missing_fields" : "dErr_zero_tax",
+    { f: f.map((x) => t("f_" + x)).join(S.lang === "zh" ? "、" : ", ") }); };
 function askMissing(need) {
   const { d, exs } = viewDoc();
-  if (S.demo) { toast(needText(need)); return; }          // nothing can be corrected there
+  if (S.demo) { toast(need.some((x) => ["void", "period"].includes(x)) ? needText(need) : t("dErrDemo")); return; }    // nothing can be corrected there
   startEdit(fixField(d, exs));
   if (S.editing) { S.editing.err = needText(need); renderReview(); }
 }
@@ -1555,10 +1576,11 @@ async function saveField(field, value, revert) {
   S.editing = null;
   if (!r.changed) { toast(t("fSame")); renderReview(); return; }
   S.last = { run, kind: "correct", doc: d.doc_id, field, prev: before };
+  const was = Object.keys(S.review.decisions);
   await loadRun(run);
   if (S.runId !== run) return;
-  const label = t("f_" + field);
-  toast(revert ? t("fReverted", { f: label, v: fmtVal(field, r.value) }) : t("fSaved", { f: label, v: fmtVal(field, r.value) }), undoLast);
+  const label = t("f_" + field), n = was.filter((id) => !S.review.decisions[id]).length;    // decided before this number made them a problem
+  toast(t(revert ? "fReverted" : "fSaved", { f: label, v: fmtVal(field, r.value) }) + (n ? t("again", { n }) : ""), undoLast);
   // one missing field filled in: on to the next one, so a voucher nobody could read is typed in one go
   const now = S.view?.docId === d.doc_id && viewDoc(), next = missed && now && needFields(now.d).length ? fixField(now.d, now.exs) : null;
   if (next && next !== field) startEdit(next);
@@ -1579,8 +1601,16 @@ async function decideInViewer(dec) {
     startEdit(fixField(viewDoc().d, it.exs));
     return;
   }
+  // so does a tax ID that cannot exist
+  const bad = FILES.includes(dec) && it.exs.find((e) => e.rule_id === "UBN_CHECKSUM" || badCheckDigit(e)), bf = bad?.evidence_fields?.[0];
+  if (bad && !(await ask(says(bad).v, `<p>${esc(`${t("f_" + bf)} ${it.doc?.fields?.[bf] || ""}`)}</p><p>${esc(t("ubnAsk"))}</p>`, t("ubnGo"), () => $("#cfCancel").focus(), t("amBack")))) return;
+  // claiming a tax the rules doubt is the person's own statement about the purchase, and is written down as one
+  const art = dec === "confirm" && it.exs.find((e) => e.rule_id === "S19_NONDEDUCTIBLE");
+  const car = art?.params?.category === "passenger_car" ? "Car" : "";
+  if (art && !(await ask(t("artTitle"), `<p>${esc(says(art).line || says(art).v)}</p><p>${esc(t("artAsk" + car))}</p>`, t("artGo" + car), () => $("#cfCancel").focus(), t("artBack")))) return;
+  if (S.view !== v || itemMap().get(v.docId)?.dec) return;
   const k = v.ids.indexOf(v.docId);
-  decide([v.docId], dec, t("toastOne", { c: shortName(clientName(it.client_id)), d: t("d_" + dec) }));
+  decide([v.docId], dec, t("toastOne", { c: shortName(clientName(it.client_id)), d: t("d_" + dec) }), art ? true : undefined);
   const map = itemMap();
   const rest = v.ids.slice(k + 1).concat(v.ids.slice(0, Math.max(k, 0))).filter((id) => map.has(id) && !map.get(id).dec);
   if (rest.length) openDoc(rest[0], v.mode, true); else closeReview();
@@ -1601,9 +1631,10 @@ function enterDoes() {
 function renderKeybar() {
   const K = (k, l) => `<span>${kbd(k)}${esc(l)}</span>`;
   let left = "";
-  if (S.screen === "review") left = K("J K", t("kMove")) + K("1 2 3 4", t("kDecide")) + (S.view && enterDoes() ? K("Enter", enterDoes()) : "") + K("C", t("kEdit")) + K("U", t("kChange")) + K("E", t("kReason")) + K("F", t("kFields")) + K("[", t("kList")) + K("Esc", t("kBack"));
+  if (S.screen === "review") left = K("J K", t("kMove")) + K("1 2 3 4", t("kDecide")) + (S.view && enterDoes() ? K("Enter", enterDoes()) : "") + (S.demo ? "" : K("C", t("kEdit"))) + K("U", t("kChange")) + K("E", t("kReason")) + K("F", t("kFields")) + K("[", t("kList")) + K("Esc", t("kBack"));
   else if (S.screen === "queue") left = K("J K", t("kMove")) + K("Enter", t("kOpen")) + (S.qtab === "todo" ? K("G", t("kGroup")) + (S.group ? K("Shift D", t("kDecideGroup")) : "") : S.qtab === "done" ? K("U", t("kChange")) : "");
-  $("#keybar").innerHTML = left + K("Z", t("kUndo")) + K("/", t("kSearch"));
+  $("#keybar").innerHTML = left + `<button type="button" id="kbUndo">${kbd("Z")}${esc(t("kUndo"))}</button>` + K("/", t("kSearch"));
+  $("#kbUndo").onclick = undoLast;
 }
 function onKey(e) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1821,16 +1852,17 @@ async function followJob(job) {
 
 // ---------- export ----------
 function exportCounts() {
-  const c = { ready: 0, nonded: 0, exclude: 0, defer: 0, notin: 0, hold: 0 };
+  const c = { ready: 0, nonded: 0, exclude: 0, defer: 0, notin: 0, plat: 0, hold: 0 };
   const decided = S.review.decisions || {}, s19 = new Set((S.run?.exceptions || []).filter((e) => e.rule_id === "S19_NONDEDUCTIBLE").map((e) => e.doc_id));
   Object.entries(S.review.status || {}).forEach(([doc, st]) => {
     const d = decided[doc]?.decision;
     if (d === "exclude") c.exclude++;
     else if (d === "defer") c.defer++;
+    else if (doc.includes("/platform/")) (st === "HOLD" && !d ? c.hold++ : c.plat++);     // export.py platform_rows
     else if (st === "NOT_IN_FILE") c.notin++;                                       // no input line, whatever was decided
     else if (d && missingOf(doc).length) c.hold++;                                  // export.py apply_review
     else if (d === "nondeductible") { c.ready++; c.nonded++; }
-    else if (d === "confirm" || st === "READY") { c.ready++; if (!d && s19.has(doc)) c.nonded++; }   // undecided: deduction code 3
+    else if (d === "confirm" || st === "READY") { c.ready++; if (!decided[doc]?.art19 && s19.has(doc)) c.nonded++; }   // deduction code 3
     else if (st === "HOLD") c.hold++;
     else c.notin++;
   });
@@ -1838,7 +1870,7 @@ function exportCounts() {
 }
 const countRows = (c) => {
   const row = (k, v, cls = "") => `<tr class="${cls}"><td>${k}</td><td class="num">${v}</td></tr>`;
-  return `${row(t("expReady"), c.ready)}${c.nonded ? row(t("expNonded"), c.nonded, "sub") : ""}${row(t("expExclude"), c.exclude)}${row(t("expDefer"), c.defer)}${row(t("expNotIn"), c.notin)}${c.hold ? row(t("expHold"), c.hold, "hot") : ""}`;
+  return `${row(t("expReady"), c.ready)}${c.nonded ? row(t("expNonded"), c.nonded, "sub") : ""}${row(t("expExclude"), c.exclude)}${row(t("expDefer"), c.defer)}${row(t("expNotIn"), c.notin)}${c.plat ? row(t("expPlat"), c.plat) : ""}${c.hold ? row(t("expHold"), c.hold, "hot") : ""}`;
 };
 async function confirmExport() {
   closePops();
@@ -1884,9 +1916,9 @@ async function realExport(kind) {
 
 // ---------- demo mode: synthetic sample inboxes only; decisions stay in this tab, nothing goes on record ----------
 const canDemo = () => !!(S.inbox?.synthetic && S.runId && S.run?.docs);
-function applyDemo(id, decision, at) {
+function applyDemo(id, decision, at, art19) {
   if (decision === "undo") delete S.review.decisions[id];
-  else S.review.decisions[id] = { decision, user: t("demoUser"), ts: new Date(at).toISOString(), demo: true };
+  else S.review.decisions[id] = { decision, art19, user: t("demoUser"), ts: new Date(at).toISOString(), demo: true };
 }
 function startDemo() {
   if (!canDemo() || S.demo) return;
@@ -1901,6 +1933,8 @@ function startDemo() {
 }
 async function endDemo() {
   if (S.me?.booth) return resetGuess();
+  const n = Object.values(S.review.decisions).filter((d) => d.demo).length;
+  if (n && S.screen !== "result" && !(await ask(t("demoEndTitle"), `<p>${esc(t("demoEndBody", { n }))}</p>`, t("demoEnd"), null, t("demoEndStay")))) return;
   S.demo = false; S.demoRun = null; S.last = null; S.result = null;
   if (S.screen === "result") S.screen = S.page;
   await loadReview();
@@ -1940,7 +1974,7 @@ function renderDemo() {
 }
 async function demoExport() {
   const run = S.runId;
-  const decisions = Object.fromEntries(Object.entries(S.review.decisions || {}).map(([k, v]) => [k, v.decision]));
+  const decisions = Object.fromEntries(Object.entries(S.review.decisions || {}).map(([k, v]) => [k, { decision: v.decision, art19: v.art19 }]));
   let r;
   try { r = await post("api/demo-export", { run, decisions, lang: S.lang }); } catch (e) { toast(e.message || t("expFail")); return; }
   if (S.runId !== run || !S.demo) return;
@@ -2014,7 +2048,7 @@ function renderResult() {
   $("#resPreview").innerHTML = `<thead><tr>${PV_COLS.map(([k, h]) => `<th class="${R.includes(k) ? "r" : ""}">${esc(t(h))}</th>`).join("")}</tr></thead>
     <tbody>${body.map((x) => `<tr>${PV_COLS.map(([k], n) => {
       const v = idx[n] >= 0 ? x[idx[n]] : "";
-      if (k === "status") return `<td><span class="st st-${esc(v)}">${esc(t(["exclude", "defer"].includes(x[head.indexOf("review_decision")]) ? "st_OUT" : "st_" + v))}</span></td>`;
+      if (k === "status") return `<td><span class="st st-${esc(v)}">${esc(t(["exclude", "defer"].includes(x[head.indexOf("review_decision")]) ? "st_OUT" : v !== "HOLD" && String(x[head.indexOf("doc_id")]).includes("/platform/") ? "st_PLATFORM" : "st_" + v))}</span></td>`;
       if (k === "review_decision") return `<td>${v ? esc(t("d_" + v)) : '<span class="muted">' + esc(t("pvRule")) + "</span>"}</td>`;
       if (R.includes(k)) return `<td class="r num">${esc(v === "" ? "" : nt(v))}</td>`;
       if (k.startsWith("format")) { const dd = x[head.indexOf("deduction_code_扣抵代號")] || ""; return `<td class="mono">${esc([v, dd].filter(Boolean).join(" · "))}</td>`; }

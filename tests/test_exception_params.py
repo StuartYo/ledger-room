@@ -48,6 +48,11 @@ def test_duplicate_says_what_the_two_copies_share():
 
 
 def test_an_exception_without_figures_has_no_params_key():
-    e, = found("AMOUNT_MISMATCH", doc(doc_type="e_invoice", invoice_no="AB12345678", buyer_ubn=CLIENT["ubn"],
-                                       net=3040, tax=1390, total=4430))
+    e, = found("UBN_CHECKSUM", doc(seller_ubn="04595258"))
     assert "params" not in e
+
+
+def test_amounts_say_which_of_the_two_checks_failed():
+    def kind(**f):
+        return found("AMOUNT_MISMATCH", doc(doc_type="e_invoice", invoice_no="AB12345678", buyer_ubn=CLIENT["ubn"], **f))[0]["params"]
+    assert kind(net=3040, tax=1390, total=4430) == {"kind": "rate"} and kind(net=3040, tax=152, total=4430) == {"kind": "sum"}
