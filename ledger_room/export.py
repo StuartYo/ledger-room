@@ -6,10 +6,11 @@ status that says whether the line can go into this period's filing:
   READY       shown as "pre-checked (a bookkeeper still signs off every line)": no blocking exception; deduction
               code 1, or 3 when Art. 19 makes the input tax non-deductible. Not a sign-off: the 記帳士 still checks
               every line before filing.
-  HOLD        a blocking exception (bad UBN, duplicate, already claimed in another period, date after the period, header/date conflict, unconfirmed read,
-              net + tax not equal to the total, a tax of 0, several invoices on one photo, buyer UBN unreadable, a receipt that prints a tax amount but
-              is not a voucher kind Ledger Room recognises, a customs certificate to key by hand), or a decision to file
-              it while a field the filing needs is still missing (missing_fields)
+  HOLD        a blocking exception (bad UBN, duplicate, already claimed in another period, date after the period,
+              header/date conflict, unconfirmed read, net + tax not equal to the total, a tax of 0, several invoices on
+              one photo, buyer UBN unreadable, a receipt that prints a tax amount but is not a voucher kind Ledger Room
+              recognises, a customs certificate to key by hand), or a decision to file it while a field the filing needs
+              is still missing (missing_fields)
   NOT_IN_FILE  no input tax for this client (a taxi receipt, a consumer e-invoice without buyer UBN, another company's
               UBN): an expense voucher, not a VAT input line; or the invoice is already in the e-invoice platform
               download (IN_PLATFORM), which is imported on its own; or a utility bill (UTILITY_BILL_PLATFORM): its

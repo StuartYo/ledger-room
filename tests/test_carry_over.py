@@ -74,6 +74,16 @@ def test_a_field_changed_twice_keeps_the_last_value(web):  # noqa: F811
     assert line(port, SECOND) == ("READY", "1000", "50", "1050")
 
 
+def test_a_corrected_voucher_type_is_kept(web):  # noqa: F811
+    port, out, _ = web
+    ticket = lambda: result(doc("transport_ticket", doc_type="receipt", invoice_no="0512345678", buyer_ubn=None,  # noqa: E731
+                                net=None, tax=None))
+    check(out, FIRST, ticket())
+    fix(port, FIRST, "doc_type", "receipt")
+    check(out, SECOND, ticket())
+    assert line(port, SECOND) == line(port, FIRST) and line(port, SECOND)[0] == "NOT_IN_FILE"
+
+
 def test_a_reverted_change_is_not_brought_back(web):  # noqa: F811
     port, out, _ = web
     check(out, FIRST, result(doc(**BAD)))
@@ -185,3 +195,50 @@ def test_a_rejected_agent_fix_stays_rejected(web):  # noqa: F811
     assert line(port, FIRST) == ("READY", "1429", "71", "1500")
     assert check(out, SECOND, with_agent()) == 1
     assert line(port, SECOND) == line(port, FIRST)
+
+
+def test_the_whole_way_check_correct_confirm_export_twice(web, monkeypatch):  # noqa: F811
+    """Through the web app itself: two live checks of the inbox with a stand-in reader, then the photo is replaced."""
+    import time
+
+    from PIL import Image
+    port, out, _ = web
+    photo = out.parent / "heldout" / "clients" / "C01" / "2026-09" / "a.jpg"
+    (photo.parent / "b.jpg").unlink()
+    Image.new("RGB", (8, 8), "white").save(photo)
+
+    class Reader:
+        model_id, device = "stand-in", "none"
+
+        def read_raw(self, path):
+            return {}
+
+        def read(self, path, raw):
+            d = doc(**BAD)
+            return {"fields": d["fields"], "provenance": d["provenance"], "boxes": {}, "timing": {}, "image_size": [8, 8],
+                    "ocr_lines": [], "raw": "{}", "model": self.model_id, "device": self.device}
+    monkeypatch.setattr(server, "get_reader", Reader)
+    monkeypatch.setattr(server, "get_agent", lambda: None)
+
+    def live():
+        time.sleep(1.1)                 # the run's name has the second in it, and the last run is found by name
+        code, job = _post(port, "/api/run", {"set": "heldout", "live": True})
+        assert code == 200, job
+        for _ in range(200):
+            job = _get(port, "/api/job/" + job["id"])[1]
+            if job["status"] in ("done", "error"):
+                break
+            time.sleep(.05)
+        assert job["status"] == "done", job
+        return job
+    first = live()
+    assert line(port, first["run_id"])[0] == "HOLD"
+    fix(port, first["run_id"], "tax", "100")
+    fix(port, first["run_id"], "net", "1400")
+    decide(port, first["run_id"])
+    second = live()
+    assert second["carried"] == 1
+    assert line(port, second["run_id"]) == line(port, first["run_id"]) == ("READY", "1400", "100", "1500")
+    Image.new("RGB", (8, 8), "black").save(photo)
+    third = live()
+    assert third["carried"] == 0 and line(port, third["run_id"]) == ("HOLD", "1000", "50", "1500")

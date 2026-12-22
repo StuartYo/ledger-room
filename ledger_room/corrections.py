@@ -97,6 +97,12 @@ def normalize(field: str, raw, kind: str | None = None) -> str | int | None:
         raise Invalid("date", "no such date") from None
 
 
+def reading(d: dict, field: str):
+    """A document's value of a field; the voucher type of a ticket or a customs certificate is its tax_voucher_kind (the
+    reader itself only says "receipt")."""
+    return (export.doc_voucher_kind(d) if field == "doc_type" else None) or d["fields"].get(field)
+
+
 def state(entries) -> dict[str, dict[str, dict]]:
     """{doc_id: {field: {"old", "new", "user", "ts", "note"}}} from review-log entries (dicts), oldest first.
     A correction back to the machine reading ("new" == "old") removes the field."""

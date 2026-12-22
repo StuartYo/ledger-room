@@ -218,3 +218,16 @@ def test_web_an_unreadable_ticket_is_typed_in_kind_first(web):  # noqa: F811
         assert code == 200 and r["status"] == "HOLD" and r["missing"], f
     r = fix("total", "1,050")[1]
     assert r["missing"] == [] and r["status"] == "READY"
+
+
+def test_web_a_receipt_taken_for_a_ticket_can_be_corrected_and_restored(web):  # noqa: F811
+    """The reader says "receipt" and the printed words say "ticket": the type shown and corrected is the ticket."""
+    port, out, run = web
+    ticket = doc("transport_ticket", doc_type="receipt", invoice_no="0512345678", buyer_ubn=None, net=None, tax=None)
+    (out / "runs" / run / "result.json").write_text(json.dumps(result(ticket), ensure_ascii=False), encoding="utf-8")
+    assert _get(port, f"/api/review?run={run}")[1]["status"] == {DOC: "READY"}
+    code, r = _post(port, "/api/correct", {"run": run, "doc_id": DOC, "field": "doc_type", "value": "receipt"})
+    assert (code, r["changed"], r["machine"], r["value"], r["status"]) == \
+        (200, True, "transport_ticket", "receipt", "NOT_IN_FILE")            # no 5/105 of the total claimed any more
+    code, r = _post(port, "/api/correct", {"run": run, "doc_id": DOC, "field": "doc_type", "revert": True})
+    assert (r["value"], r["corrections"], r["status"]) == ("transport_ticket", {}, "READY")

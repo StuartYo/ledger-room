@@ -365,8 +365,8 @@ def carry_over_decisions(set_name: str, run_id: str, result: dict) -> int:
     n_fields, reread = 0, []
     for doc, cs in corrections_of(prev).items():
         for f, c in cs.items() if doc in same_photo else ():
-            read = docs_new[doc]["fields"].get(f)
-            if read == docs_old[doc]["fields"].get(f):
+            read = corrections.reading(docs_new[doc], f)
+            if read == corrections.reading(docs_old[doc], f):
                 carry("correct", c, doc_id=doc, field=f, old=read, new=c["new"], previous=read, corrected_at=c.get("ts"))
                 n_fields += 1
             elif read != c["new"]:
@@ -386,8 +386,9 @@ def carry_over_decisions(set_name: str, run_id: str, result: dict) -> int:
     n = 0
     for doc, d in old_dec.items():
         if doc in docs_new:
-            same = doc in same_photo and all(docs_old[doc]["fields"].get(f) == docs_new[doc]["fields"].get(f)
-                                             for f in corrections.EDITABLE)
+            same = doc in same_photo and all(
+                corrections.reading(docs_old[doc], f) == corrections.reading(docs_new[doc], f)
+                for f in corrections.EDITABLE)
         else:
             same = doc in now               # a line of the platform download
         if same and now.get(doc) == before.get(doc):
@@ -475,7 +476,7 @@ def standing_decisions(result: dict, run: str) -> dict[str, dict]:
     missing = missing_of(result)
     late = {e["doc_id"]: e["exported_at"] for e in result.get("exceptions", []) if e.get("exported_at")}
     return {k: v for k, v in review_state(run)[0].items()
-            if v["decision"] not in ("confirm", "nondeductible") or (k not in missing and v["ts"] >= late.get(k, ""))}
+            if v["decision"] not in ("confirm", "nondeductible") or (k not in missing and (v["ts"] or "") >= late.get(k, ""))}
 
 
 def missing_of(result: dict) -> dict[str, list[str]]:
@@ -888,9 +889,8 @@ class H(BaseHTTPRequestHandler):
             return self._json({"error": "unknown document"}, 400)
         if field not in corrections.EDITABLE:
             return self._json({"error": "this field cannot be corrected", "code": "field"}, 400)
-        old = d0["fields"].get(field)
-        shown = next(d for d in effective_result(stored, run)["docs"] if d["doc_id"] == doc)
-        kind = export.doc_voucher_kind(shown) or shown["fields"].get("doc_type")
+        old = corrections.reading(d0, field)
+        kind = corrections.reading(next(d for d in corrected_result(stored, run)["docs"] if d["doc_id"] == doc), "doc_type")
         try:
             new = old if body.get("revert") is True else corrections.normalize(field, body.get("value"), kind)
         except corrections.Invalid as e:
@@ -916,7 +916,7 @@ class H(BaseHTTPRequestHandler):
             status = next((r["status"] for r in export.rows(eff) if r["doc_id"] == doc), None)
         except (KeyError, TypeError, ValueError):
             status = None
-        out = {"ok": True, "changed": changed, "doc_id": doc, "field": field, "value": d["fields"].get(field),
+        out = {"ok": True, "changed": changed, "doc_id": doc, "field": field, "value": corrections.reading(d, field),
                "machine": old, "corrections": d.get("corrections") or {}, "exceptions": exs, "status": status,
                "missing": missing_of(eff).get(doc, [])}
         if not self._unmasked(s, run):
