@@ -7,7 +7,7 @@ status that says whether the line can go into this period's filing:
               code 1, or 3 when Art. 19 makes the input tax non-deductible. Not a sign-off: the 記帳士 still checks
               every line before filing.
   HOLD        a blocking exception (bad UBN, duplicate, already claimed in another period, date after the period, header/date conflict, unconfirmed read,
-              net + tax not equal to the total, a tax of 0, buyer UBN unreadable, a receipt that prints a tax amount but
+              net + tax not equal to the total, a tax of 0, several invoices on one photo, buyer UBN unreadable, a receipt that prints a tax amount but
               is not a voucher kind Ledger Room recognises, a customs certificate to key by hand), or a decision to file
               it while a field the filing needs is still missing (missing_fields)
   NOT_IN_FILE  no input tax for this client (a taxi receipt, a consumer e-invoice without buyer UBN, another company's
@@ -43,6 +43,7 @@ from . import rules
 FORMAT_CODE = {"triplicate_invoice": "21", "e_invoice": "25", "two_part_register": "22"}
 BLOCKING = {"UBN_CHECKSUM", "DUP_CROSS_MONTH", "DUP_CROSS_CLIENT", "READ_REVIEW", "AMOUNT_MISMATCH", "BUYER_PRESUMED",
             "RECEIPT_TAX_UNVERIFIED", "CUSTOMS_KEY_BY_HAND", "VOID_ON_PLATFORM", "ZERO_TAX",
+            "SEVERAL_INVOICES",
             # period check (period_check.py): in result["period_check"]["exceptions"], not in the run's own
             "DUP_PRIOR_FILING", "PLATFORM_AMOUNT_DIFF", "PLATFORM_RECORD_CONFLICT"}
 STATUS_LABEL = {
@@ -271,6 +272,9 @@ def _lines(result: dict) -> list[tuple[dict, list[str]]]:
                 notes.append("prior-period voucher: deferred claim (Enforcement Rules Art. 29)")
         if status == "NOT_IN_FILE":
             missing = []
+            if "SEVERAL_INVOICES" in ids:     # the invoice that was not read may be this client's
+                status = "HOLD"
+                notes.append("resolve first: SEVERAL_INVOICES")
         fa = rules.fixed_asset_reason(rules.net_amount(f.get("net"), f.get("tax") if f.get("tax") is not None
                                                        else (tax or None), total),
                                       [i.get("desc") or "" for i in f.get("items") or []])

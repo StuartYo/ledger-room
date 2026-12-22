@@ -476,6 +476,9 @@ const RULES_TEXT = {
   ZERO_TAX: {
     zh: { v: "稅額是 0", title: "稅額是 0，要對照紙本", why: "稅額 0 有三種可能：真的免稅或零稅率、發票沒有單獨印稅額、稅額沒讀到。照片上分不出來，所以先不放進申報檔。", check: "紙本有印稅額就填上。沒有印銷售額和稅額（都含在總計裡），就把這兩欄清空。真的是免稅或零稅率，選「剔除」，另外人工輸入。" },
     en: { v: "Tax is 0", check: "If the paper prints a tax, type it in. If it prints no net and no tax line (all inside the total), clear both fields. If the sale is exempt or zero-rated, leave it out and key it by hand." } },
+  SEVERAL_INVOICES: {
+    zh: { v: "一張圖有兩張以上發票", title: "一張圖有兩張以上發票", why: "圖上有兩個以上不同的發票號碼。一張圖只會變成一筆，另一張會漏掉，或兩張的金額混在一起。", check: "請分開拍，一張發票一張圖，放進收件夾再檢查一次；這張選「剔除」。其實只有一張發票，就選「核對無誤」。" },
+    en: { v: "More than one invoice on the photo", check: "Photograph each invoice on its own, check the inbox again and leave this photo out. If it shows one invoice only, choose Checked OK." } },
   BUYER_NOT_CLIENT: {
     zh: { v: "買方不是這家客戶", title: "買方統編不是這家客戶", why: "沒有買方統編，或統編不是這家客戶：不能扣抵進項，只能當費用憑證。", check: "沒有客戶統編就只能列費用，選「不得扣抵」。" },
     en: { v: "Buyer is not this client", check: "Without the client's tax ID it is an expense voucher only." } },
@@ -533,13 +536,13 @@ const SUGGEST = {
   READ_REVIEW: "confirm", AMOUNT_MISMATCH: "confirm", UBN_CHECKSUM: "confirm", BUYER_PRESUMED: "confirm",
   UBN_NOT_REGISTERED: "confirm", OVER_LIMIT: "confirm", TRANSPORT_TICKET: "confirm", CUSTOMS_KEY_BY_HAND: "confirm",
   FIXED_ASSET_HINT: "confirm", PLATFORM_AMOUNT_DIFF: "confirm", PLATFORM_RECORD_CONFLICT: "confirm",
-  PERIOD_MISMATCH: "confirm", ZERO_TAX: "exclude",
+  PERIOD_MISMATCH: "confirm", ZERO_TAX: "exclude", SEVERAL_INVOICES: "exclude",
 };
 // a date after the filing period goes to the next one; an earlier date can still be claimed now (Art. 29)
 const suggestFor = (e) => (e.rule_id === "PERIOD_MISMATCH" && e.severity !== "warning" && !(e.evidence_fields || []).includes("invoice_period")
   ? "defer" : SUGGEST[e.rule_id] || "confirm");
 const PAPER_FIRST = new Set(["READ_REVIEW", "AMOUNT_MISMATCH", "UBN_CHECKSUM", "BUYER_PRESUMED", "PLATFORM_AMOUNT_DIFF",
-  "PLATFORM_RECORD_CONFLICT", "CUSTOMS_KEY_BY_HAND", "ZERO_TAX"]);
+  "PLATFORM_RECORD_CONFLICT", "CUSTOMS_KEY_BY_HAND", "ZERO_TAX", "SEVERAL_INVOICES"]);
 
 // Law names for citation links in Chinese (pcode on law.moj.gov.tw)
 const LAW_ZH = { G0340080: "營業稅法", G0340081: "營業稅法施行細則", G0340051: "營利事業所得稅查核準則", G0340003: "所得稅法" };

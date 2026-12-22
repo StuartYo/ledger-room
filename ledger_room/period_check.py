@@ -88,7 +88,7 @@ def load_exported(client) -> list[dict]:
     """Vouchers this program exported for the client in OTHER periods: the last export of each inbox and period, from the
     runs' review logs. An export of the same period is left out, so exporting again is never a duplicate of itself."""
     from . import pipeline
-    ubn, period = plat._client_ubn(client), client.get("period")
+    ubn, period = client.get("ubn"), client.get("period")
     last: dict[tuple, dict] = {}
     for p in (pipeline.OUT / "runs").glob("*/review.jsonl"):
         for line in pipeline.AuditLog.lines(p):
