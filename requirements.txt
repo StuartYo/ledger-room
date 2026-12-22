@@ -5,6 +5,8 @@ openvino-genai==2026.4.1.0
 rapidocr-onnxruntime==1.4.4   # PP-OCRv4 det/rec .onnx files + pre/post-processing; inference is swapped to OpenVINO
 onnxruntime==1.31.0           # only used to read the OCR model's character list (metadata)
 pillow==12.3.0
+pillow-heif==1.8.1            # HEIC photos; the wheel bundles libheif, libde265 (LGPLv3) and x265 (GPLv2)
+pypdfium2==5.16.0             # PDF pages; Apache-2.0 / BSD-3-Clause. Without these two such files are listed as unread
 numpy==2.5.4
 # measurement scripts (eval/bench_b70.py, eval/offline_check.py): process memory and network connections
 psutil==7.2.2

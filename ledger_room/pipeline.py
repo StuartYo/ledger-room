@@ -19,7 +19,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import export, keys, rules
+from . import export, intake, keys, rules
 from . import ubn as ubnlib
 from .reader import EXTRACT_PROMPT, TOTAL_ASK_KEY
 
@@ -53,25 +53,15 @@ def git_rev() -> str:
         return "unknown"
 
 
-DOC_EXT = {".jpg", ".jpeg", ".png"}    # phone photos and scanner output; anything else is listed as skipped
-
-
-def skipped_files(set_name: str) -> list[str]:
-    """Files in a client month folder that are not read (wrong type), so a short count is never silent."""
-    base = DATA / set_name / "clients"
-    return sorted(str(q.relative_to(base)).replace("\\", "/") for q in base.glob("*/*/*")
-                  if q.is_file() and q.suffix.lower() not in DOC_EXT) if base.exists() else []
+def unread_files(set_name: str) -> list[dict]:
+    """Files in the inbox that are not read, and why (intake.scan), so a short count is never silent."""
+    return intake.scan(set_name, DATA, OUT)[1]
 
 
 def load_inbox(set_name: str) -> tuple[dict, list[dict]]:
-    base = DATA / set_name
-    cfg = json.loads((base / "clients.json").read_text(encoding="utf-8"))
+    cfg = json.loads((DATA / set_name / "clients.json").read_text(encoding="utf-8"))
     clients = {c["id"]: c for c in cfg["clients"]}
-    docs = []
-    for p in sorted(q for q in (base / "clients").glob("*/*/*") if q.suffix.lower() in DOC_EXT and q.is_file()):
-        cid, month = p.parent.parent.name, p.parent.name
-        docs.append({"doc_id": f"{cid}/{month}/{p.name}", "client_id": cid, "month": month, "path": p})
-    return clients, docs
+    return clients, intake.scan(set_name, DATA, OUT)[0]
 
 
 UNCONFIRMED = {"model-only", "unconfirmed"}
@@ -360,12 +350,19 @@ def read_docs(docs: list[dict], reader=None, *, cache=True, progress=None, model
     cdir.mkdir(parents=True, exist_ok=True)
     out = {}
     for i, d in enumerate(docs):
+        res = None
         try:
+            if "source" in d:
+                intake.picture(d["source"], DATA, OUT)
+                src_sha = sha256_file(intake.split_page(d["source"])[0])
             sha = sha256_file(d["path"])
+        except intake.Unreadable as e:      # the file itself: trying again does not help, so it never stops the batch
+            res = read_failed(e.reason, e.detail)
         except OSError as e:
             if reader is None or on_error != "hold":
                 raise
             res = read_failed("file_unreadable", f"{type(e).__name__}: {e}")
+        if res is not None:
             out[d["doc_id"]] = res
             if progress:
                 progress(i + 1, len(docs), d["doc_id"], res)
@@ -397,6 +394,8 @@ def read_docs(docs: list[dict], reader=None, *, cache=True, progress=None, model
                 res["sha256"] = sha
                 res["cached"] = raw_cached
                 _write_atomic(cp, json.dumps(res, ensure_ascii=False))
+        if "source" in d:
+            res["source_sha256"] = src_sha
         out[d["doc_id"]] = res
         if progress:
             progress(i + 1, len(docs), d["doc_id"], res)
@@ -439,6 +438,7 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
     document whose reasons all go away is "agent-verified" (agent.py). agent_replay: without a loaded agent, use the
     agent runs stored for these documents (cache) and check them again. Neither: no agent step, and the result says so."""
     clients, docs = load_inbox(set_name)
+    unread = unread_files(set_name)
     platform_records = None
     if platform == "auto":
         from . import einvoice_platform
@@ -456,6 +456,7 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
             model=reader.model_id if reader else f"cache ({model_id or 'Qwen3.5-2B-int4-ov'})", device=reader.device if reader else "cache",
             network="none: OCR and model run locally (OpenVINO); no outbound requests", basis=PII_RULE,
             registry=registry.label if registry is not None else None,
+            **({"unread": [{"file": u["file"], "reason": u["reason"]} for u in unread]} if unread else {}),
             **({"resumed_from": resumed_from, "reused_reads": len(reuse or ())} if resumed_from else {}))
     t0 = time.time()
     reads = (read_fn or read_docs)(docs, reader, cache=cache, progress=progress, model_id=model_id,
@@ -468,6 +469,8 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
         r = reads[d["doc_id"]]
         log.add("doc_read", doc_id=d["doc_id"],
                 sha256=r.get("sha256") or (None if r.get("read_failed") else sha256_file(d["path"])),
+                # sha256 is the picture that was read; for a converted one, the client's own file as well
+                **({"source_sha256": r["source_sha256"]} if "source_sha256" in r else {}),
                 model=r.get("model"), device=r.get("device"), cached=r.get("cached", False),
                 seconds=r["timing"].get("total_s"), provenance=r.get("provenance"),
                 **({"tier": r["tier"]} if "tier" in r else {}),
@@ -646,6 +649,8 @@ def main():
     reg = load_default()
     if reg is not None:
         print(f"business register: {reg.label}")
+    for u in unread_files(args.set):
+        print(f"not read: {u['file']} ({u['reason']})")
     res = audit(args.set, reader, cache=not args.no_cache, progress=prog, registry=reg)
     print(json.dumps(res["summary"], ensure_ascii=False, indent=1))
 
