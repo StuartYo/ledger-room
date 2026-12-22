@@ -98,6 +98,17 @@ def test_a_broken_setting_is_shown_and_no_check_can_start(lang, want):
     assert "disabled" in r["run"]
 
 
+def test_a_setting_broken_after_a_check_does_not_hide_the_check():
+    """The server lists no vouchers while clients.json is broken; the finished check is still there to decide on."""
+    r = ui("""
+      start([["a", ["OVER_LIMIT"], {}]]);
+      Object.assign(S.inbox, { docs: [], clients: [], unread: [{ file: "a.zip", reason: "type" }], problems: [{ file: "f", zh: "少了逗號", en: "a comma is missing" }] });
+      page("renderAll()");
+      return { title: title(), run: button("#ovBtns", "runBtn"), review: !!button("#ovBtns", "reviewBtn"), checks: text("#checks"), notes: text("#ovNotes") };""")
+    assert "建議看一下" in r["title"] or "要你決定" in r["title"]
+    assert "disabled" in r["run"] and r["review"] and "少了逗號" in r["notes"] and "還沒有讀得到的單據" not in r["checks"]
+
+
 # ---------- the folder ----------
 def test_the_folder_button_only_shows_where_the_server_can_open_it():
     r = ui("""
@@ -135,10 +146,12 @@ def test_a_page_of_a_pdf_says_which_page_it_is():
       const id = "C1/2026-09/scan.pdf 第2頁";
       start([[id, ["DUP_CROSS_MONTH"], {}]]);
       S.inbox.docs = [{ ...S.inbox.docs[0], page: 2, pages: 3 }];
+      const bar = document.querySelector("#viewFile");
       const file = () => { page("openDoc")(id, "todo"); const f = document.querySelector("#viewFile").textContent; page("go")("documents"); return [f, text("#docGrid")]; };
-      const zh = file(); S.lang = "en";
-      return [zh, file()];""")
-    (zh, zgrid), (en, egrid) = r
+      const zh = file(), tip = bar.title; S.lang = "en";
+      return [zh, file(), tip];""")
+    (zh, zgrid), (en, egrid), tip = r
+    assert zh.startswith("scan.pdf") and tip.startswith("C1/2026-09/scan.pdf")       # the bar is narrow: the page number stays in view
     assert "scan.pdf" in zh and "第 2 頁，共 3 頁" in zh and "第2頁" not in zh and "第 2 頁，共 3 頁" in zgrid
     assert "scan.pdf" in en and "page 2 of 3" in en and "第2頁" not in en and "page 2 of 3" in egrid
 

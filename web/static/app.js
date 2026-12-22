@@ -641,13 +641,13 @@ function latestDecisionTs() {
 }
 function stepState() {
   const n = S.inbox.docs.length, running = !!S.job;
-  const s1 = n > 0;
+  const none = !n && !S.inbox.problems?.length;       // while the settings are broken the server lists no vouchers
   const s2 = !!S.run && !newDocs() && !running;
   const p = pendingMust().length;
   const s3 = s2 && p === 0;
   const ex = lastExport();
   const s4 = s3 && !!ex && tsMs(ex.ts) >= latestDecisionTs();
-  return { s1, s2, s3, s4, p, n, running };
+  return { none, s2, s3, s4, p, n, running };
 }
 function runUser() { return S.run?.operator || S.jobEnd?.user || ""; }
 // who ran the check (the signed-in account; kept in the audit log), labelled so it does not read like a stray word;
@@ -741,8 +741,8 @@ function renderOverview() {
   // the check that just failed, or one that failed while this page was closed
   const bad = S.jobEnd?.status === "error" ? S.jobEnd : intr?.status === "error" ? intr : null;
   if (S.inbox.problems?.length && !S.run) { head = t("noRunTitle"); btns = runB(t("runBtn")); }
-  else if (!st.s1 && S.inbox.unread?.length) { head = t("noneReadTitle"); sub = t("noneReadSub"); }
-  else if (!st.s1) { head = t("emptyTitle"); sub = t("emptyInbox", { set: esc(S.set) }); btns = folderBtn("openFolder"); }
+  else if (st.none && S.inbox.unread?.length) { head = t("noneReadTitle"); sub = t("noneReadSub"); }
+  else if (st.none) { head = t("emptyTitle"); sub = t("emptyInbox", { set: esc(S.set) }); btns = folderBtn("openFolder"); }
   else if (bad) {
     head = t("errTitle");
     sub = esc(intr ? t("errResumeSub", { d: intr.n_done, e: said(bad) }) : said(bad));
@@ -922,7 +922,7 @@ function renderChecks() {
   const read = st.running ? (S.job.status === "agent"
       ? li(false, "clock", t("chkAgent", { i: Math.min((S.job.agent_i || 0) + 1, S.job.agent_n || 0), n: S.job.agent_n || 0 }), t("chkReadSub"))
       : li(false, "clock", t("chkRun", { i: S.job.i || 0, n: S.job.n || st.n }), t("chkReadSub")))
-    : !st.s1 ? li(false, "clock", t(sk ? "noneReadTitle" : "emptyTitle"), "")
+    : st.none ? li(false, "clock", t(sk ? "noneReadTitle" : "emptyTitle"), "")
     : !S.run ? li(false, "clock", t("chkNone"), t("chkReadSub"))
     : newDocs() ? li(false, "clock", t("chkNew"), t("chkReadSub"))
     : li(true, "check", t("chkReadOk"), sk ? t("chkReadSkip", { n: sk }) : "", sk ? "note" : "");
@@ -1067,7 +1067,9 @@ function renderReview() {
   $("#viewPrev").disabled = k <= 0; $("#viewNext").disabled = k < 0 || k >= v.ids.length - 1;
   const sep = S.lang === "zh" ? "・" : " · ";
   $("#viewMeta").textContent = d.platform ? t("einvTitle") : [showVal("doc_type", kindOf(d)), f.invoice_no, f.date, f.total != null ? `${t("f_total")} ${nt(f.total)}` : ""].filter(Boolean).join(sep);
-  $("#viewFile").textContent = d.platform ? "" : fileName(docId);
+  const file = d.platform ? "" : fileName(docId);
+  // the bar is narrow: for a page of a PDF the page number matters more than the folder
+  $("#viewFile").textContent = S.inbox.docs.find((x) => x.doc_id === docId)?.pages ? file.split("/").pop() : file; $("#viewFile").title = file;
 
   // why it was held: a one-line verdict per reason; reason, law, evidence and what to check fold out
   const held = heldFields(exs), asked = it && !it.dec ? askFields(exs, d) : new Set();

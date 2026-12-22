@@ -294,7 +294,7 @@ def test_filing_with_a_field_missing_opens_the_first_of_them():
         await press(["tax_type"], { tax: 0 }, "1"), await press(["date"], { date: null }, "3"), await press(["date"], { date: null }, "Enter")];""")
     file, nontax, zero, out, enter = r
     assert file["decided"] == {} and file["field"] == "date"
-    assert "日期、賣方統一編號" in file["err"] and "才能放進申報檔" in file["err"]
+    assert "日期、賣方統一編號" in file["err"] and "照紙本補上才能報" in file["err"]
     assert "sugg" not in file["buttons"]                    # nothing to suggest while a field is missing
     marked = [x for x in file["rows"] if "還缺這一格" in x]
     assert len(marked) == 2 and marked[0].startswith("日期") and marked[1].startswith("賣方統一編號")
@@ -414,6 +414,19 @@ def test_a_tax_id_that_fails_its_check_digit_says_so_on_a_read_review():
         assert r["v"] == verdict and no in r["line"], r
     assert "先問記帳士" in says("READ_REVIEW", fields='{ seller_ubn: "12345678" }', more=json.dumps(exs[0]))["check"]
     assert says("READ_REVIEW", more='{ evidence_fields: ["date"], message: "Date read from one source only" }')["v"] == "有欄位要對照紙本"
+
+
+def test_a_receipt_a_person_typed_in_is_not_called_no_receipt():
+    """A receipt needs only its date and total (export.NEEDS); the rules then hold it because nothing says who issued it."""
+    from datetime import date
+
+    from ledger_room.rules import Doc, run_rules
+    d = Doc("a", "C1", "2026-09", doc_type="receipt", date=date(2026, 9, 5), total=1200)
+    exs = [e.to_dict() for e in run_rules([d], {"C1": {"id": "C1", "ubn": "04595257", "period": ["2026-09-01", "2026-10-31"]}}) if e.rule_id == "NOT_A_VOUCHER"]
+    assert len(exs) == 1
+    r = says("NOT_A_VOUCHER", fields='{ doc_type: "receipt" }', more=json.dumps(exs[0]))
+    assert r["v"] == "收據上沒有賣方統一編號" and "填上" in r["check"] and "這張不報" in r["check"]
+    assert says("NOT_A_VOUCHER", fields="{ doc_type: null }", more=json.dumps(exs[0]))["v"] == "不是發票，也不是收據"
 
 
 def test_an_earlier_export_is_not_called_a_filing():

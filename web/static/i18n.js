@@ -160,7 +160,7 @@ const I18N = {
     gdPick: "全部決定為", gdGo: "決定這 {n} 張", gdMore: "還有 {n} 張", saveFail: "這個決定沒有存進去：{e}",
     gdMissing: "另外 {n} 張還缺欄位，沒有一起決定",
     // /api/review refuses to file it (409): e.body.code
-    dErr_missing_fields: "還沒補齊：{f}。照紙本補上，才能放進申報檔",
+    dErr_missing_fields: "還沒補齊：{f}。照紙本補上才能報",
     dErr_zero_tax: "稅額是 0，還不能放進申報檔。紙本有印稅額就填上；真的是免稅或零稅率，選「這張不報」，另外人工輸入",
 
     // key bar
@@ -620,6 +620,11 @@ function ruleSays(e, f, lang, tr) {
     const k = e.evidence_fields[0], U = RULES_TEXT.UBN_CHECKSUM[lang];
     return { ...say(zh ? "統一編號可能不對" : "Tax ID may be wrong", zh ? `${tr("f_" + k)} ${f[k] || ""} 不合統一編號的編碼規則。` : `${tr("f_" + k)} ${f[k] || ""} does not follow the tax ID check-digit rule.`, U.check),
       why: zh ? "可能讀錯，也可能紙本就印錯；程式也沒有把握這幾個數字讀對了。" : R.why };
+  }
+  if (e.rule_id === "NOT_A_VOUCHER" && f.doc_type === "receipt" && /without seller UBN or invoice number/.test(e.message || "")) {
+    return { ...say(zh ? "收據上沒有賣方統一編號" : "The receipt has no seller tax ID", zh ? "也沒有號碼，看不出是誰開的。" : "It has no number either, so nothing says who issued it.",
+      zh ? "紙本上有，就點右邊的欄位填上；真的沒有，選「這張不報」，再跟客戶要發票或收據。" : "If the paper has one, fill it in on the right; if not, choose “Leave it out” and ask the client for an invoice or a receipt."),
+      why: zh ? "看不出是誰開的單據，不能單獨拿來報稅。" : R.why };
   }
   if (e.rule_id === "DUP_PRIOR_FILING" && e.exported_at) {
     const day = String(e.exported_at).slice(0, 10);
