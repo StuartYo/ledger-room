@@ -1,4 +1,6 @@
-from ledger_room import ubn
+import re
+
+from ledger_room import rules, ubn
 
 
 def test_stdnum_examples():
@@ -45,3 +47,18 @@ def test_make_valid():
     for n in ubn.make_valid("5201314"):
         assert ubn.is_valid_new(n)
     assert len(ubn.make_valid("5201314")) >= 1
+
+
+def seller_review(number):
+    d = rules.Doc("a", "A", "2026-09", doc_type="e_invoice", invoice_no="VK54356052", seller_ubn=number,
+                  buyer_ubn="00501503", net=1562, tax=78, total=1640, uncertain={"seller_ubn": "ocr-role"})
+    ex = rules.run_rules([d], {"A": {"id": "A", "name": "甲", "ubn": "00501503", "policy": {},
+                                     "period": ["2026-09-01", "2026-10-31"]}})
+    return [e for e in ex if "seller_ubn" in e.evidence_fields]
+
+
+def test_review_of_an_unconfirmed_ubn_says_when_the_check_digit_is_wrong_too():
+    bad, good = seller_review("82731425"), seller_review("12345675")
+    assert [(e.rule_id, e.severity) for e in bad] == [(e.rule_id, e.severity) for e in good] == [("READ_REVIEW", "review")]
+    assert re.search(r"check digit is wrong too.*misread.*printed wrong", bad[0].message)
+    assert "check digit" not in good[0].message

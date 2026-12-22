@@ -708,8 +708,11 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
             v = getattr(d, f"{role}_ubn")
             why = d.uncertain.get(f"{role}_ubn")
             if why:
+                chk = ubnlib.check(v)
+                also = (", and its check digit is wrong too: it may be a misread, or the paper itself may be printed wrong"
+                        if chk.well_formed and not chk.valid_new else "")
                 out.append(Exception_(d.doc_id, d.client_id, "READ_REVIEW", "review",
-                                      f"{role.capitalize()} UBN not confirmed on the page ({why}); check it by eye.",
+                                      f"{role.capitalize()} UBN not confirmed on the page ({why}){also}; check it by eye.",
                                       [f"{role}_ubn"], confidence="low"))
                 continue
             if not v:
