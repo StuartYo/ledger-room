@@ -27,12 +27,16 @@ Accounting software templates (checked 2026-11-07): no publicly documented fixed
   文中: nothing public found
 So this layout needs a column mapping in the software; it has not been imported into any of them (untested).
 
-Output: .xlsx when openpyxl is installed, else CSV in UTF-8 with BOM (Excel opens the Chinese headers).
+Output: .xlsx (xlsx_bytes, standard library only), or CSV in UTF-8 with BOM (Excel opens the Chinese headers).
 """
 from __future__ import annotations
 
 import csv
+import io
+import re
+import zipfile
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from . import export, rules
 from .filing import split_inclusive
@@ -121,17 +125,73 @@ def rows(result: dict, platform_records=None) -> list[dict]:
     return out
 
 
+_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_PKG = "http://schemas.openxmlformats.org/package/2006"
+_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml"
+XLSX_TYPE = _TYPE + ".sheet"
+_XLSX_PARTS = {
+    "[Content_Types].xml":
+        f'<Types xmlns="{_PKG}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-'
+        f'package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="{_TYPE}.sheet.main+xml"/>'
+        f'<Override PartName="/xl/worksheets/sheet1.xml" ContentType="{_TYPE}.worksheet+xml"/>'
+        f'<Override PartName="/xl/styles.xml" ContentType="{_TYPE}.styles+xml"/></Types>',
+    "_rels/.rels":
+        f'<Relationships xmlns="{_PKG}/relationships"><Relationship Id="rId1" Type="{_REL}/officeDocument" '
+        'Target="xl/workbook.xml"/></Relationships>',
+    "xl/workbook.xml":
+        f'<workbook xmlns="{_MAIN}" xmlns:r="{_REL}"><sheets><sheet name="進項憑證" sheetId="1" r:id="rId1"/></sheets>'
+        '</workbook>',
+    "xl/_rels/workbook.xml.rels":
+        f'<Relationships xmlns="{_PKG}/relationships"><Relationship Id="rId1" Type="{_REL}/worksheet" '
+        f'Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="{_REL}/styles" Target="styles.xml"/>'
+        '</Relationships>',
+    # cell style 1 = number format 49 (@, text)
+    "xl/styles.xml":
+        f'<styleSheet xmlns="{_MAIN}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>'
+        '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+        '</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2">'
+        '<xf numFmtId="0" xfId="0"/><xf numFmtId="49" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1">'
+        '<cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
+}
+
+
+def xlsx_bytes(table: list[list]) -> bytes:
+    """One sheet. A str is a text cell whatever it looks like (a tax ID keeps its leading 0, "=..." is not a formula);
+    an int is a number."""
+    def cell(ref: str, v) -> str:
+        if isinstance(v, int):
+            return f'<c r="{ref}"><v>{v}</v></c>'
+        t = escape(re.sub("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", v))     # not allowed in XML
+        return f'<c r="{ref}" s="1" t="inlineStr"><is><t xml:space="preserve">{t}</t></is></c>'
+
+    col = lambda i: (chr(64 + i // 26) if i >= 26 else "") + chr(65 + i % 26)      # noqa: E731  (A..ZZ)
+    body = "".join(f'<row r="{n}">' + "".join(cell(f"{col(i)}{n}", v) for i, v in enumerate(r)) + "</row>"
+                   for n, r in enumerate(table, 1))
+    sheet = (f'<worksheet xmlns="{_MAIN}"><cols><col min="1" max="{len(table[0])}" width="14" customWidth="1"/></cols>'
+             f"<sheetData>{body}</sheetData></worksheet>")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, part in {**_XLSX_PARTS, "xl/worksheets/sheet1.xml": sheet}.items():
+            z.writestr(name, _XML + part)
+    return buf.getvalue()
+
+
+def csv_as_xlsx(text: str) -> bytes:
+    """The reviewed export (export.reviewed_csv_text, masked or not) as .xlsx: amounts as numbers, the rest as text."""
+    head, *data = csv.reader(io.StringIO(text.lstrip("\ufeff")))
+    amount = {head.index(k) for k in ("net", "tax", "total")}
+    return xlsx_bytes([head] + [[int(v) if i in amount and v else v for i, v in enumerate(r)] for r in data])
+
+
 def write(result: dict, path: Path, platform_records=None, *, force_csv: bool = False) -> Path:
-    """Write .xlsx (openpyxl) or, without openpyxl or with force_csv, .csv in UTF-8 with BOM. The suffix of path is
-    replaced to match what was written; the written path is returned."""
+    """Write .xlsx or, with force_csv, .csv in UTF-8 with BOM. The suffix of path is replaced to match what was written;
+    the written path is returned."""
     data = rows(result, platform_records)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        if force_csv:
-            raise ImportError
-        from openpyxl import Workbook
-    except ImportError:
+    if force_csv:
         p = path.with_suffix(".csv")
         with p.open("w", encoding="utf-8-sig", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=COLUMNS)
@@ -139,17 +199,5 @@ def write(result: dict, path: Path, platform_records=None, *, force_csv: bool = 
             w.writerows(export.safe_rows(data))
         return p
     p = path.with_suffix(".xlsx")
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "進項憑證"
-    ws.append(COLUMNS)
-    for r in data:
-        ws.append([r[c] for c in COLUMNS])
-        for cell in ws[ws.max_row]:        # receipt text starting with "=" is stored as text, never as a formula
-            if isinstance(cell.value, str) and cell.value.startswith("="):
-                cell.data_type = "s"
-    for col in ("B", "D", "C", "I", "J"):        # numbers that must stay text (leading zeros)
-        for cell in ws[col][1:]:
-            cell.number_format = "@"
-    wb.save(p)
+    p.write_bytes(xlsx_bytes([COLUMNS] + [[r[c] for c in COLUMNS] for r in data]))
     return p

@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # allow `python web/server.py`
 
 from ledger_room import agent as agentlib  # noqa: E402
-from ledger_room import corrections, export, keys, period_check, pipeline, privacy, rules  # noqa: E402
+from ledger_room import corrections, export, keys, period_check, pipeline, privacy, rules, voucher_export  # noqa: E402
 from ledger_room.pipeline import DATA, OUT, AuditLog  # noqa: E402
 from web import users as userdb  # noqa: E402
 
@@ -726,7 +726,8 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/export":
             run = q.get("run", "")
             clear = q.get("unmask") == "1" and self._unmasked(s, run)
-            oplog("export_media_csv", user=s["user"], run_id=run, ip=self._ip(), masked=not clear)
+            fmt = "xlsx" if q.get("format") == "xlsx" else "csv"
+            oplog("export_media_csv", user=s["user"], run_id=run, ip=self._ip(), masked=not clear, format=fmt)
             rp = self._inside(OUT / "runs" / run / "result.json", OUT / "runs")
             result = json.loads(rp.read_text(encoding="utf-8")) if rp is not None else {}
             if "docs" in result and "clients" in result:
@@ -745,9 +746,10 @@ class H(BaseHTTPRequestHandler):
                                     filed=period_check.export_record(result, review))
                 if not clear:
                     text = privacy.mask_csv(text, privacy.personal_names(result))
-                b = text.encode("utf-8")
-                name = f"ledger_room_{run}_media_reviewed{'' if clear else '_masked'}.csv"
-                self._headers("text/csv; charset=utf-8", len(b), 200, {"Content-Disposition": attachment(name)})
+                b = voucher_export.csv_as_xlsx(text) if fmt == "xlsx" else text.encode("utf-8")
+                name = f"ledger_room_{run}_media_reviewed{'' if clear else '_masked'}.{fmt}"
+                ctype = voucher_export.XLSX_TYPE if fmt == "xlsx" else "text/csv; charset=utf-8"
+                self._headers(ctype, len(b), 200, {"Content-Disposition": attachment(name)})
                 self.wfile.write(b)
                 return
             name = f"ledger_room_{run}_media{'' if clear else '_masked'}.csv"
