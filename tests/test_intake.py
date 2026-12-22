@@ -7,8 +7,8 @@ import os
 import pytest
 from PIL import Image
 
-from ledger_room import intake, pipeline
-from tests.test_web_review import CLIENT, _get, web  # noqa: F401
+from ledger_room import intake, pipeline, privacy
+from tests.test_web_review import CLIENT, KEY, _get, web  # noqa: F401
 from tests.test_web_security import req
 
 RED, BLUE, GREEN = (220, 30, 30), (30, 30, 220), (30, 160, 30)
@@ -325,6 +325,27 @@ def test_the_inbox_api_lists_unread_files_before_any_check_and_serves_the_pictur
 def _img(port, image):
     from urllib.parse import quote
     return req(port, "GET", "/img/" + quote(image))
+
+
+def test_purge_removes_the_converted_pictures_and_what_was_read_from_them(box):
+    pytest.importorskip("pypdfium2")
+    save_phone_photo(box / "a.jpg")
+    picture().save(box / "b.pdf")
+    other = box.parents[1] / "C02" / "2026-09"
+    other.mkdir(parents=True)
+    save_phone_photo(other / "a.jpg")
+    cj = box.parents[2] / "clients.json"
+    cj.write_text(json.dumps({"clients": [CLIENT, CLIENT | {"id": "C02"}]}), encoding="utf-8")
+    check()
+    (box / "b.pdf").unlink()           # deleted by hand before the contract ended: its picture still goes
+    pages, cache = pipeline.OUT / "pages", pipeline.OUT / "cache"
+    mine = [p for p in pages.rglob("*.jpg") if "C01" in p.parts]
+    shas = {hashlib.sha256(p.read_bytes()).hexdigest()[:24] for p in mine}
+    assert len(mine) == 2 and sum(p.name[:24] in shas for p in cache.iterdir()) == 4
+    privacy.purge("C01", reason="contract ended", set_name="t", data_dir=pipeline.DATA, key=KEY)
+    assert [p for p in pages.rglob("*.jpg") if "C01" in p.parts] == []
+    assert not any(p.name[:24] in shas for p in cache.iterdir())
+    assert len(list(pages.rglob("*.jpg"))) == 1             # the other client keeps theirs, though the photo is the same
 
 
 def test_every_reason_has_words_in_both_languages():

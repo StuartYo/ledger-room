@@ -438,6 +438,12 @@ def plan_purge(client_id: str, set_name: str | None = None, data_dir: Path | str
         doc_ids.add(f"{client_id}/{p.relative_to(cdir).as_posix()}")
         delete.append({"path": _rel(p, data_dir), "kind": "source image (working copy)", "sha256": h,
                        "bytes": p.stat().st_size})
+    pdir = out / "pages" / set_name / "clients" / client_id      # made by intake.picture(); reads are keyed by their hash
+    for p in sorted(p for p in pdir.rglob("*") if p.is_file()):
+        h = _sha(p)
+        shas.add(h)
+        delete.append({"path": _rel(p, data_dir), "kind": "converted picture of a source image or PDF page", "sha256": h,
+                       "bytes": p.stat().st_size})
     sha24 = {h[:24] for h in shas}
 
     client_entry = None
@@ -456,6 +462,8 @@ def plan_purge(client_id: str, set_name: str | None = None, data_dir: Path | str
         for p in files:
             rel = _rel(p, data_dir)
             n = p.name
+            if out / "pages" in p.parents:      # this client's are planned above; another client's stay
+                continue
             if len(n) > 25 and n[24] == "_" and n[:24] in sha24:
                 delete.append({"path": rel, "kind": "cached read (OCR lines, model reply, fields)", "sha256": _sha(p),
                                "bytes": p.stat().st_size})
@@ -573,8 +581,10 @@ def purge(client_id: str, *, reason: str, set_name: str | None = None, operator:
             pass
         except OSError as e:
             errors.append({"path": it["path"], "error": f"{type(e).__name__}: {e}"})
-    cdir = data_dir / plan["set"] / "clients" / client_id
-    if cdir.is_dir():
+    for cdir in (data_dir / plan["set"] / "clients" / client_id,
+                 data_dir / "out" / "pages" / plan["set"] / "clients" / client_id):
+        if not cdir.is_dir():
+            continue
         for d in sorted((x for x in cdir.rglob("*") if x.is_dir()), key=lambda x: len(x.parts), reverse=True):
             try:
                 d.rmdir()
