@@ -7,8 +7,9 @@ status that says whether the line can go into this period's filing:
               code 1, or 3 when Art. 19 makes the input tax non-deductible. Not a sign-off: the 記帳士 still checks
               every line before filing.
   HOLD        a blocking exception (bad UBN, duplicate, date after the period, header/date conflict, unconfirmed read,
-              net + tax not equal to the total, buyer UBN unreadable, a receipt that prints a tax amount but is not a
-              voucher kind Ledger Room recognises, a customs certificate to key by hand)
+              net + tax not equal to the total, a tax of 0, buyer UBN unreadable, a receipt that prints a tax amount but
+              is not a voucher kind Ledger Room recognises, a customs certificate to key by hand), or a decision to file
+              it while a field the filing needs is still missing (missing_fields)
   NOT_IN_FILE  no input tax for this client (a taxi receipt, a consumer e-invoice without buyer UBN, another company's
               UBN): an expense voucher, not a VAT input line; or the invoice is already in the e-invoice platform
               download (IN_PLATFORM), which is imported on its own; or a utility bill (UTILITY_BILL_PLATFORM): its
@@ -41,7 +42,7 @@ from . import rules
 
 FORMAT_CODE = {"triplicate_invoice": "21", "e_invoice": "25", "two_part_register": "22"}
 BLOCKING = {"UBN_CHECKSUM", "DUP_CROSS_MONTH", "DUP_CROSS_CLIENT", "READ_REVIEW", "AMOUNT_MISMATCH", "BUYER_PRESUMED",
-            "RECEIPT_TAX_UNVERIFIED", "CUSTOMS_KEY_BY_HAND", "VOID_ON_PLATFORM",
+            "RECEIPT_TAX_UNVERIFIED", "CUSTOMS_KEY_BY_HAND", "VOID_ON_PLATFORM", "ZERO_TAX",
             # period check (period_check.py): never in a run's own exceptions, listed so every caller holds them
             "DUP_PRIOR_FILING", "PLATFORM_AMOUNT_DIFF", "PLATFORM_RECORD_CONFLICT"}
 STATUS_LABEL = {
@@ -72,6 +73,52 @@ def doc_voucher_kind(d: dict) -> str | None:
     return rules.other_voucher_kind(rules.fields_text(f), f.get("doc_type"))
 
 
+# What each voucher kind needs before its line can be filed (media_record). A two-part invoice and a ticket go in with the
+# tax-inclusive total; a customs certificate has no seller.
+UNIFORM_NEEDS = ("invoice_no", "date", "seller_ubn", "buyer_ubn", "net", "tax")
+NEEDS = {"two_part_register": ("invoice_no", "date", "seller_ubn", "buyer_ubn", "total"),
+         "transport_ticket": ("invoice_no", "date", "seller_ubn", "total"),
+         "customs_payment": ("invoice_no", "date", "net", "tax")}
+
+
+def _voucher_no(f: dict, kind: str | None) -> str:
+    v = (f.get("customs_cert_no") if kind == "customs_payment" else None) or f.get("invoice_no") or ""
+    return v.upper().replace(" ", "")
+
+
+def _inclusive(d: dict) -> bool:
+    """An e-invoice that prints only its total: no net and no tax line, as the reader found or a person says."""
+    f = d["fields"]
+    return (f.get("doc_type") == "e_invoice" and f.get("net") is None and f.get("tax") is None and bool(f.get("total"))
+            and (d.get("provenance") or {}).get("tax") in ("not-printed", "person"))
+
+
+def _missing(d: dict, kind: str | None) -> list[str]:
+    """Fields this document still needs before it can be filed. "tax_type": the tax is 0 and nothing says which 課稅別."""
+    f = d["fields"]
+    dt = kind or f.get("doc_type")
+    out = [] if dt else ["doc_type"]
+    needs = NEEDS.get(dt, UNIFORM_NEEDS)
+    if dt == "receipt" and d.get("read_failed") and not (f.get("tax") and f.get("buyer_ubn")):
+        needs = ("date", "total")       # an expense voucher: no input tax to file
+    no = _voucher_no(f, kind)
+    for k in needs:
+        if k == "invoice_no":
+            ok = (_CUSTOMS_NO.match(no) if kind == "customs_payment" else
+                  _UNIFORM_NO.match(no) or (dt in ("transport_ticket", "receipt") and _OTHER_NO.match(no)))
+        elif k in ("net", "tax"):
+            ok = f.get(k) is not None or _inclusive(d)
+        else:
+            ok = f.get(k) not in (None, "")
+        if not ok:
+            out.append(k)
+    return out + (["tax_type"] if _zero_tax(f, kind) else [])
+
+
+def _zero_tax(f: dict, kind: str | None) -> bool:
+    return f.get("tax") == 0 and (kind == "customs_payment" or (kind is None and f.get("doc_type") in FORMAT_CODE))
+
+
 REVIEW_COLUMNS = ["review_decision", "reviewed_by", "review_note"]
 # A reviewer's decision on one document (web app, review.jsonl), applied on top of what the rules decided:
 #   confirm        the paper was checked and the reading is right: a HOLD line becomes READY (deduction code unchanged)
@@ -85,13 +132,17 @@ DECISION_NOTE = {"confirm": "reviewer checked the paper: confirmed",
                  "defer": "reviewer: deferred to a later period (Enforcement Rules Art. 29)"}
 
 
-def apply_review(r: dict, dec: dict | None) -> dict:
-    """One rows() line with a reviewer's decision ({"decision", "user", "note"}) applied."""
+def apply_review(r: dict, dec: dict | None, missing: list[str] | None = None) -> dict:
+    """One rows() line with a reviewer's decision ({"decision", "user", "note"}) applied. A line that still misses
+    a field the filing needs stays on hold whatever the reviewer confirmed."""
     if not dec or dec.get("decision") not in DECISIONS:
         return r
     k = dec["decision"]
     r = dict(r)
-    if k == "confirm":
+    if missing and k in ("confirm", "nondeductible"):
+        r["status"] = "HOLD"
+        r["note"] = "; ".join(x for x in ("still missing: " + ", ".join(missing), r["note"]) if x)
+    elif k == "confirm":
         if r["status"] == "HOLD":
             r["status"] = "READY" if r["format_code_格式代號"] else "NOT_IN_FILE"
     elif k == "nondeductible":
@@ -102,19 +153,30 @@ def apply_review(r: dict, dec: dict | None) -> dict:
     else:
         r["status"] = "NOT_IN_FILE"
     r["status_label"] = STATUS_LABEL[r["status"]]
-    r["note"] = "; ".join(x for x in (DECISION_NOTE[k], r["note"]) if x)
+    if r["status"] != "HOLD":
+        r["note"] = "; ".join(x for x in (DECISION_NOTE[k], r["note"]) if x)
     r.update(review_decision=k, reviewed_by=dec.get("user") or "", review_note=dec.get("note") or "")
     return r
 
 
 def rows(result: dict, review: dict[str, dict] | None = None) -> list[dict]:
     """review: {doc_id: decision} from the web app's review log; None = the rules' own statuses only."""
-    if review is not None:
-        out = []
-        for r in rows(result):
-            dec = review.get(r["doc_id"])
-            out.append(apply_review(r, dec) if dec else {**r, **dict.fromkeys(REVIEW_COLUMNS, "")})
-        return out
+    if review is None:
+        return [r for r, _ in _lines(result)]
+    out = []
+    for r, missing in _lines(result):
+        dec = review.get(r["doc_id"])
+        out.append(apply_review(r, dec, missing) if dec else {**r, **dict.fromkeys(REVIEW_COLUMNS, "")})
+    return out
+
+
+def missing_fields(result: dict) -> dict[str, list[str]]:
+    """{doc_id: fields still needed} for the lines that would be filed; a line without an entry can be confirmed."""
+    return {r["doc_id"]: missing for r, missing in _lines(result) if missing}
+
+
+def _lines(result: dict) -> list[tuple[dict, list[str]]]:
+    """Each document's export line and the fields it still needs before it can be filed."""
     clients = {c["id"]: c for c in result["clients"]}
     ex_by_doc: dict[str, list[dict]] = {}
     for e in result["exceptions"]:
@@ -127,18 +189,26 @@ def rows(result: dict, review: dict[str, dict] | None = None) -> list[dict]:
         total = f.get("total")
         buyer = f.get("buyer_ubn")
         kind = doc_voucher_kind(d)
+        missing = _missing(d, kind)
+        zero_tax = _zero_tax(f, kind)
+        net = f.get("net")
         other_tax = False
         if kind == "transport_ticket":
             code, tax = "22", rules.transport_input_tax(total)        # Art. 38(4): total x 5 / 105
         elif kind == "customs_payment":
             code, tax = "28", f.get("tax") or 0
         else:
-            tax = f.get("tax") or (total - round(total / 1.05) if total and f.get("doc_type") in FORMAT_CODE else 0)
+            # not printed (None): inside the total; a tax of 0 stays 0
+            tax = f.get("tax")
+            if tax is None:
+                tax = total - round(total / 1.05) if total and f.get("doc_type") in FORMAT_CODE else 0
+                if _inclusive(d):
+                    net = total - tax
             code = FORMAT_CODE.get(f.get("doc_type") or "")
             if code is None and tax > 0 and buyer == c["ubn"]:
                 code, other_tax = "22", True    # a receipt that states tax and names the client: held (G6)
         notes = []
-        if d.get("read_failed"):
+        if d.get("read_failed") and missing:
             # not read at all (a damaged image, a reader error): a person keys it in from the paper
             status, code, ded = "HOLD", "", ""
             notes.append("not read: check the paper and key it in by hand")
@@ -149,6 +219,9 @@ def rows(result: dict, review: dict[str, dict] | None = None) -> list[dict]:
         elif "IN_PLATFORM" in ids:
             status, code, ded = "NOT_IN_FILE", "", ""
             notes.append("already in the platform download: not entered again")
+        elif code is None and f.get("doc_type") is None and f.get("invoice_no") and buyer == c["ubn"]:
+            status, code, ded = "HOLD", "", ""
+            notes.append("voucher type not recognised: choose it from the paper")
         elif code is None:
             status, ded = "NOT_IN_FILE", ""
             notes.append("no input tax for this client: expense voucher only")
@@ -166,13 +239,17 @@ def rows(result: dict, review: dict[str, dict] | None = None) -> list[dict]:
             ded = "3" if "S19_NONDEDUCTIBLE" in ids else "1"
             blocking = [e for e in exs if e["rule_id"] in BLOCKING
                         or (e["rule_id"] == "PERIOD_MISMATCH" and e["severity"] != "warning")]
-            inv = (f.get("invoice_no") or "").upper().replace(" ", "")
-            no_ticket_no = kind == "transport_ticket" and not (_UNIFORM_NO.match(inv) or _OTHER_NO.match(inv))
-            status = "HOLD" if blocking or other_tax or no_ticket_no or kind == "customs_payment" else "READY"
+            no_ticket_no = kind == "transport_ticket" and "invoice_no" in missing
+            status = ("HOLD" if blocking or other_tax or no_ticket_no or zero_tax or kind == "customs_payment"
+                      else "READY")
             if no_ticket_no:
                 notes.append("ticket number not read: key it in (the media file needs a voucher number)")
             if blocking:
                 notes.append("resolve first: " + ", ".join(sorted({e["rule_id"] for e in blocking})))
+            if zero_tax:
+                notes.append("tax is 0: key the 課稅別 (2 zero-rated or 3 exempt) by hand, or correct the tax")
+            if net != f.get("net"):
+                notes.append("no tax line printed: net and tax worked out from the total")
             if other_tax:
                 notes.append(NOTE_OTHER_TAX)
             if kind == "transport_ticket":
@@ -183,6 +260,8 @@ def rows(result: dict, review: dict[str, dict] | None = None) -> list[dict]:
                 notes.append("Art. 19 to confirm: code 3 unless bought for resale or as a business cost")
             if any(e["rule_id"] == "PERIOD_MISMATCH" and e["severity"] == "warning" for e in exs):
                 notes.append("prior-period voucher: deferred claim (Enforcement Rules Art. 29)")
+        if status == "NOT_IN_FILE":
+            missing = []
         fa = rules.fixed_asset_reason(rules.net_amount(f.get("net"), f.get("tax") if f.get("tax") is not None
                                                        else (tax or None), total),
                                       [i.get("desc") or "" for i in f.get("items") or []])
@@ -195,18 +274,19 @@ def rows(result: dict, review: dict[str, dict] | None = None) -> list[dict]:
                 notes.append(f"{k} agent-verified ({ev}): read {(ag.get('machine') or {}).get(k)}, agent {v}")
         for k, fix in (d.get("corrections") or {}).items():    # corrections.py: a reviewer typed the value from the paper
             notes.append(f"{k} corrected by {fix.get('user') or 'reviewer'}: read {fix.get('old')}, paper {fix.get('new')}")
-        out.append({
+        out.append(({
             "client_id": d["client_id"], "client_ubn": c["ubn"], "doc_id": d["doc_id"], "status": status,
             "status_label": STATUS_LABEL[status],
-            "format_code_格式代號": code, "deduction_code_扣抵代號": ded, "tax_type_課稅別": "1" if code else "",
+            "format_code_格式代號": code, "deduction_code_扣抵代號": ded,
+            "tax_type_課稅別": "1" if code and not zero_tax else "",
             "invoice_no": "" if "UTILITY_BILL_PLATFORM" in ids else (f.get("invoice_no") or ""),
             "date": f.get("date") or "", "date_roc": _roc(f.get("date")),
             "seller_ubn": f.get("seller_ubn") or "", "buyer_ubn": f.get("buyer_ubn") or "",
-            "net": f.get("net") if f.get("net") is not None else "", "tax": tax if code else "",
+            "net": net if net is not None else "", "tax": tax if code else "",
             "total": f.get("total") if f.get("total") is not None else "",
             "fixed_asset_hint": fa or "",
             "exceptions": " ".join(ids), "note": "; ".join(notes),
-        })
+        }, missing))
     return out
 
 
@@ -313,7 +393,7 @@ def write_summary_csv(result: dict, path: Path) -> Path:
 #  50-61   銷售金額                    9(12)     net; for a two-part cash-register invoice and an employee's travel
 #                                                 ticket the tax-inclusive total (第二十點(十五)1(3)); for format 28
 #                                                 the 營業稅稅基 printed on the certificate (第二十點(十四))
-#  62      課稅別                      X(1)      1 (taxable)
+#  62      課稅別                      X(1)      1 (taxable); a line with tax 0 is left out, its 課稅別 is not known
 #  63-72   營業稅額                    9(10)     tax; 0 when the amount field already includes tax (第二十點(十七))
 #  73      扣抵代號                    X(1)      1 or 3 from rows(); 2 / 4 (fixed assets) are set by the bookkeeper
 #  74-78   空白                        X(5)      spaces
@@ -403,15 +483,15 @@ def media_records(result: dict, tax_reg_no: dict[str, str], *, include_hold: boo
         # total and tax 0 (the 401 return computes their tax); 1(4) / (十四): other vouchers net + tax
         incl = r["format_code_格式代號"] == "22" and (f.get("doc_type") == "two_part_register"
                                                     or kind == "transport_ticket")
-        amount = f.get("total") if incl else f.get("net")
+        amount = f.get("total") if incl else r["net"]
         tax = 0 if incl else r["tax"]
-        voucher_no = (r["invoice_no"] or "").upper()
-        if r["format_code_格式代號"] == "28":
-            voucher_no = (f.get("customs_cert_no") or f.get("invoice_no") or "").upper().replace(" ", "")
+        voucher_no = _voucher_no(f, kind) if r["format_code_格式代號"] == "28" else (r["invoice_no"] or "").upper()
         reason = None
         if not r["date"]:
             reason = "no date"
-        elif amount is None or tax in ("", None):
+        elif not r["tax_type_課稅別"]:
+            reason = "課稅別 not known (tax is 0): key it by hand"
+        elif amount in ("", None) or tax in ("", None):
             reason = "no amount or tax"
         try:
             if reason is None:

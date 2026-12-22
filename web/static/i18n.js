@@ -96,7 +96,7 @@ const I18N = {
     // fields
     f_doc_type: "類型", f_invoice_no: "發票號碼", f_date: "日期", f_invoice_period: "發票期別", f_seller_name: "賣方",
     f_seller_ubn: "賣方統編", f_buyer_name: "買方", f_buyer_ubn: "買方統編", f_items: "品項", f_net: "銷售額",
-    f_tax: "稅額", f_total: "總計", f_note: "備註", f_category: "類別（模型判斷）",
+    f_tax: "稅額", f_total: "總計", f_note: "備註", f_category: "類別（模型判斷）", f_tax_type: "課稅別",
 
     // decisions: toasts, group decisions
     toastOne: "{c}：{d}", toastGroup: "{n} 張已決定為「{d}」", toastUndone: "已復原 {n} 張", undo: "復原", taken: "已收回決定",
@@ -122,6 +122,9 @@ const I18N = {
     ev_log_tail_broken: "紀錄尾端不完整", ev_cached: "沿用",
     gdTitle: "整組決定：{r}", gdBody: "這一組有 {n} 張還沒決定。每一張都會用你的名字寫進紀錄，按「復原」可以收回。",
     gdPick: "全部決定為", gdGo: "決定這 {n} 張", gdMore: "還有 {n} 張", saveFail: "這個決定沒有存進去：{e}",
+    // /api/review refuses "checked OK" (409): e.body.code
+    dErr_missing_fields: "還缺{f}。先照紙本補上，才能選「核對無誤」",
+    dErr_zero_tax: "稅額是 0，還不能放進申報檔。紙本有印稅額就填上；真的是免稅或零稅率，選「剔除」，另外人工輸入",
 
     // key bar
     kMove: "上下張", kDecide: "決定", kOpen: "打開", kGroup: "依原因分組", kDecideGroup: "整組決定", kSearch: "搜尋",
@@ -313,7 +316,7 @@ const I18N = {
 
     f_doc_type: "Type", f_invoice_no: "Invoice no.", f_date: "Date", f_invoice_period: "Period header", f_seller_name: "Seller",
     f_seller_ubn: "Seller tax ID", f_buyer_name: "Buyer", f_buyer_ubn: "Buyer tax ID", f_items: "Items", f_net: "Net",
-    f_tax: "Tax", f_total: "Total", f_note: "Note", f_category: "Category (model)",
+    f_tax: "Tax", f_total: "Total", f_note: "Note", f_category: "Category (model)", f_tax_type: "Tax type (課稅別)",
 
     toastOne: "{c}: {d}", toastGroup: "{n} vouchers marked {d}", toastUndone: "Undone: {n} restored", undo: "Undo", taken: "decision taken back",
     paperHint: "Check the paper: click a field that was read wrong to correct it; the rules run again",
@@ -337,6 +340,8 @@ const I18N = {
     ev_log_tail_broken: "log tail incomplete", ev_cached: "cached",
     gdTitle: "Decide all: {r}", gdBody: "{n} vouchers in this group are not decided. Each one goes into the log under your name; Undo takes them back.",
     gdPick: "Decision for all of them", gdGo: "Decide {n} vouchers", gdMore: "and {n} more", saveFail: "This decision was not saved: {e}",
+    dErr_missing_fields: "Still missing: {f}. Fill it in from the paper before choosing Checked OK",
+    dErr_zero_tax: "The tax is 0, so this cannot be filed yet. If the paper prints a tax, type it in; if the sale is exempt or zero-rated, choose Leave out and key it by hand",
 
     kMove: "move", kDecide: "decide", kOpen: "open", kGroup: "group by reason", kDecideGroup: "decide group", kSearch: "search",
     kUndo: "undo", kBack: "back", kReason: "reason and law", kFields: "all fields", kChange: "change",
@@ -465,6 +470,9 @@ const RULES_TEXT = {
   AMOUNT_MISMATCH: {
     zh: { v: "金額加總對不起來", title: "金額對不起來", why: "未稅金額加稅額不等於總額，或稅額不是未稅金額的 5%。", check: "對照紙本上的銷售額、稅額和總計。" },
     en: { v: "Amounts don't add up", check: "Compare net, tax and total with the paper." } },
+  ZERO_TAX: {
+    zh: { v: "稅額是 0", title: "稅額是 0，要對照紙本", why: "稅額 0 有三種可能：真的免稅或零稅率、發票沒有單獨印稅額、稅額沒讀到。照片上分不出來，所以先不放進申報檔。", check: "紙本有印稅額就填上。沒有印銷售額和稅額（都含在總計裡），就把這兩欄清空。真的是免稅或零稅率，選「剔除」，另外人工輸入。" },
+    en: { v: "Tax is 0", check: "If the paper prints a tax, type it in. If it prints no net and no tax line (all inside the total), clear both fields. If the sale is exempt or zero-rated, leave it out and key it by hand." } },
   BUYER_NOT_CLIENT: {
     zh: { v: "買方不是這家客戶", title: "買方統編不是這家客戶", why: "沒有買方統編，或統編不是這家客戶：不能扣抵進項，只能當費用憑證。", check: "沒有客戶統編就只能列費用，選「不得扣抵」。" },
     en: { v: "Buyer is not this client", check: "Without the client's tax ID it is an expense voucher only." } },
@@ -522,13 +530,13 @@ const SUGGEST = {
   READ_REVIEW: "confirm", AMOUNT_MISMATCH: "confirm", UBN_CHECKSUM: "confirm", BUYER_PRESUMED: "confirm",
   UBN_NOT_REGISTERED: "confirm", OVER_LIMIT: "confirm", TRANSPORT_TICKET: "confirm", CUSTOMS_KEY_BY_HAND: "confirm",
   FIXED_ASSET_HINT: "confirm", PLATFORM_AMOUNT_DIFF: "confirm", PLATFORM_RECORD_CONFLICT: "confirm",
-  PERIOD_MISMATCH: "confirm",
+  PERIOD_MISMATCH: "confirm", ZERO_TAX: "exclude",
 };
 // a date after the filing period goes to the next one; an earlier date can still be claimed now (Art. 29)
 const suggestFor = (e) => (e.rule_id === "PERIOD_MISMATCH" && e.severity !== "warning" && !(e.evidence_fields || []).includes("invoice_period")
   ? "defer" : SUGGEST[e.rule_id] || "confirm");
 const PAPER_FIRST = new Set(["READ_REVIEW", "AMOUNT_MISMATCH", "UBN_CHECKSUM", "BUYER_PRESUMED", "PLATFORM_AMOUNT_DIFF",
-  "PLATFORM_RECORD_CONFLICT", "CUSTOMS_KEY_BY_HAND"]);
+  "PLATFORM_RECORD_CONFLICT", "CUSTOMS_KEY_BY_HAND", "ZERO_TAX"]);
 
 // Law names for citation links in Chinese (pcode on law.moj.gov.tw)
 const LAW_ZH = { G0340080: "營業稅法", G0340081: "營業稅法施行細則", G0340051: "營利事業所得稅查核準則", G0340003: "所得稅法" };

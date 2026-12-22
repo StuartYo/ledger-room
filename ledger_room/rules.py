@@ -141,6 +141,14 @@ RULES["AMOUNT_MISMATCH"] = {
                             "(NT$1 rounding allowed). Usually a misread amount; fix it before the line is exported.",
                    "url": None}],
 }
+RULES["ZERO_TAX"] = {
+    "title": "Hold: the tax is 0; check it on the paper",
+    "severity": "hold",
+    "citations": [{"label": "營業稅電子資料申報繳稅作業要點 第二十點: every input record states its 課稅別 (1 taxable, 2 zero-rated, "
+                            "3 exempt). A tax of 0 may be a zero-rated or exempt sale or a tax that was not read, and the "
+                            "photo does not say which, so the line is not filed as taxable.",
+                   "url": "https://law-out.mof.gov.tw/LawContent.aspx?id=GL009478"}],
+}
 RULES["BUYER_NOT_CLIENT"] = {
     "title": "No deductible input tax: the buyer UBN is missing or is not this client",
     "severity": "medium",
@@ -569,11 +577,11 @@ def buyer_presumed(d: Doc, client: dict) -> bool:
 
 
 def amounts_inconsistent(net, tax, total) -> bool:
-    """net + tax != total, or tax is not 5% of net, beyond NT$1 rounding (only when all three are known and tax > 0).
-    Assumes the standard 5% rate; zero-rated or special-rate vouchers would need their own rate."""
-    if net is None or tax is None or total is None or not tax:
+    """net + tax != total, or a tax other than 0 is not 5% of net, beyond NT$1 rounding (only when all three are known).
+    Assumes the standard 5% rate; special-rate vouchers would need their own rate."""
+    if net is None or tax is None or total is None:
         return False
-    return abs(net + tax - total) > 1 or abs(tax - net * 0.05) > 1
+    return abs(net + tax - total) > 1 or (tax != 0 and abs(tax - net * 0.05) > 1)
 
 
 def claimable_input_tax(d: Doc, client: dict, allow_presumed: bool = False) -> int:
@@ -587,7 +595,7 @@ def claimable_input_tax(d: Doc, client: dict, allow_presumed: bool = False) -> i
         return 0
     if d.buyer_ubn != client["ubn"] and not (allow_presumed and buyer_presumed(d, client)):
         return 0
-    if d.tax:
+    if d.tax is not None:       # 0 is 0; only a tax that is not printed is worked out from the total
         return d.tax
     if d.total:
         return d.total - round(d.total / 1.05)
@@ -692,6 +700,15 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
                 out.append(Exception_(d.doc_id, d.client_id, "READ_REVIEW", "review",
                                       f"{label} read from one source only ({d.uncertain[k]}); check it by eye.", [k],
                                       confidence="low"))
+        # 0a''. a line that would be filed needs its date (which period) and its voucher type (which format code)
+        if (not d.date and not d.uncertain.get("date") and not d.doc_kind
+                and (d.tax_voucher_kind or (d.doc_type in TAX_VOUCHERS and d.buyer_ubn == c["ubn"]))):
+            out.append(Exception_(d.doc_id, d.client_id, "READ_REVIEW", "review",
+                                  "Date not found on the page; fill it in by eye.", ["date"], confidence="low"))
+        if (d.doc_type is None and d.invoice_no and d.buyer_ubn == c["ubn"] and not d.tax
+                and not d.doc_kind and not d.tax_voucher_kind):
+            out.append(Exception_(d.doc_id, d.client_id, "READ_REVIEW", "review",
+                                  "Voucher type not recognised; choose it by eye.", ["doc_type"], confidence="low"))
         if d.uncertain.get("doc_type"):
             out.append(Exception_(d.doc_id, d.client_id, "READ_REVIEW", "review",
                                   "Voucher type 'receipt' comes from the model alone and no invoice number was read: "
@@ -816,16 +833,22 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
                                   "client for the invoice before it is booked.", ["invoice_no", "seller_ubn"]))
 
         # 8. arithmetic: net + tax = total and tax = 5% of net; a deductible line also needs both amounts read
-        if amounts_inconsistent(d.net, d.tax, d.total):
+        #    (a receipt with tax 0 is an expense voucher: no input tax, and its total may include a service charge)
+        if amounts_inconsistent(d.net, d.tax, d.total) and (d.tax or d.doc_type != "receipt"):
             out.append(Exception_(d.doc_id, d.client_id, "AMOUNT_MISMATCH", "hold",
                                   f"Net NT${d.net:,} + tax NT${d.tax:,} (total NT${d.total if d.total is not None else 0:,}) "
                                   "do not add up, or the tax is not 5% of the net. Probably a misread amount; held until "
                                   "corrected.", ["net", "tax", "total"]))
         elif (d.doc_type in TAX_VOUCHERS and d.buyer_ubn == c["ubn"]
-              and (d.net is None or d.tax is None)):
+              and (d.net is None or d.tax is None or (d.doc_type == "two_part_register" and d.total is None))):
             out.append(Exception_(d.doc_id, d.client_id, "AMOUNT_MISMATCH", "hold",
                                   "Net or tax not read on a voucher this client would deduct; held until both are filled in.",
                                   ["net", "tax", "total"]))
+        elif d.doc_type in TAX_VOUCHERS and d.buyer_ubn == c["ubn"] and d.tax == 0:
+            out.append(Exception_(d.doc_id, d.client_id, "ZERO_TAX", "hold",
+                                  "The tax is 0. If the paper prints a tax, type it in; if it prints no net and no tax line "
+                                  "(the tax is inside the total), clear both fields. If the sale really is exempt or "
+                                  "zero-rated, leave it out here and key it by hand with its 課稅別 (2 or 3).", ["tax"]))
 
         # 4b. fixed assets (401: purchases and expenses vs fixed assets; deduction code 2 / 4). A hint, never a change.
         if not d.doc_kind:
