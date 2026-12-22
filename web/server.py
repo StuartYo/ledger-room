@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # allow `python web/server.py`
 
 from ledger_room import agent as agentlib  # noqa: E402
-from ledger_room import corrections, export, keys, pipeline, privacy  # noqa: E402
+from ledger_room import corrections, export, intake, keys, pipeline, privacy  # noqa: E402
 from ledger_room.pipeline import DATA, OUT, AuditLog  # noqa: E402
 from web import users as userdb  # noqa: E402
 
@@ -567,10 +567,8 @@ class H(BaseHTTPRequestHandler):
                                "can_unmask": privacy.can_unmask(me["role"])} if me else
                               {"user": None, "local": CFG["local"], "tz_offset_s": tz})
         if path.startswith("/img/"):    # receipt images only: not clients.json, not data/out (results, logs, cache)
-            p = DATA / path[len("/img/"):]
-            if p.suffix.lower() not in IMG_EXT or self._inside(p, OUT) is not None:
-                return self._json({"error": "not found"}, 404)
-            return self._file(p, DATA)
+            p = self._picture(path[len("/img/"):])
+            return self._file(p, DATA) if p else self._json({"error": "not found"}, 404)
         if path.startswith("/out/"):    # evidence crops only; results, exports and logs go through the API below
             p = OUT / path[len("/out/"):]
             if p.suffix.lower() not in IMG_EXT or p.parent.name != "crops":
@@ -583,11 +581,12 @@ class H(BaseHTTPRequestHandler):
             if st not in {i["set"] for i in inboxes()}:
                 return self._json({"error": "unknown inbox"}, 400)
             clients, docs = pipeline.load_inbox(st)
+            unread = pipeline.unread_files(st)
             box = next(i for i in inboxes() if i["set"] == st)
             return self._json({"set": st, "name": box["name"], "synthetic": box["synthetic"],
-                               "skipped": pipeline.skipped_files(st),
+                               "skipped": [u["file"] for u in unread], "unread": unread,
                                "clients": [privacy.mask_client(c) for c in clients.values()],
-                               "docs": [{k: v for k, v in d.items() if k != "path"} | {"image": f"{st}/clients/{d['doc_id']}"}
+                               "docs": [{k: v for k, v in d.items() if k not in ("path", "source")} | {"image": f"{st}/clients/{d['doc_id']}"}
                                         for d in docs]})
         if path == "/api/runs":
             rd = OUT / "runs"
@@ -768,6 +767,19 @@ class H(BaseHTTPRequestHandler):
                           extra={"Set-Cookie": f"lr_session={tok}; HttpOnly; SameSite=Strict; Path=/; "
                                                f"Max-Age={SESSION_S}{secure}"})
 
+    @staticmethod
+    def _picture(image: str) -> Path | None:
+        """The picture of one document (upright, at most intake.MAX_SIDE): the one the reader saw, never the PDF or
+        phone original itself. None when there is none to show."""
+        p = DATA / image
+        src = intake.split_page(p)[0]
+        if src.suffix.lower() not in intake.TYPES or H._inside(src, DATA) is None or H._inside(src, OUT) is not None:
+            return None
+        try:
+            return intake.picture(p, DATA, OUT)
+        except (intake.Unreadable, OSError):
+            return None
+
     def _boxes(self, run: str, doc: str):
         """Field boxes around the value only, turned with the paper (ledger_room/tight_boxes.py), for one document.
         Drawing only; kept in runs/<run>/field_boxes.json so each is worked out once."""
@@ -776,9 +788,8 @@ class H(BaseHTTPRequestHandler):
             return self._json({"error": "not found"}, 404)
         res = effective_result(json.loads(rp.read_text(encoding="utf-8")), run)
         d = next((x for x in res.get("docs", []) if x.get("doc_id") == doc), None)
-        img = DATA / d["image"] if d and d.get("image") else None
-        if img is None or img.suffix.lower() not in IMG_EXT or self._inside(img, DATA) is None \
-                or self._inside(img, OUT) is not None:
+        img = self._picture(d["image"]) if d and d.get("image") else None
+        if img is None:
             return self._json({"error": "not found"}, 404)
         from ledger_room import tight_boxes
         with BOX_LOCK:

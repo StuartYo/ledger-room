@@ -399,7 +399,7 @@ def save_cache(run_dir: Path, data: dict) -> None:
 
 def main(argv=None):
     import argparse
-    from . import pipeline
+    from . import intake, pipeline
     ap = argparse.ArgumentParser(description="fill runs/<run>/field_boxes.json for every document of a run")
     ap.add_argument("run")
     a = ap.parse_args(argv)
@@ -411,7 +411,7 @@ def main(argv=None):
         if not d.get("image"):
             continue
         cache = data["docs"].setdefault(d["doc_id"], {})
-        r = for_doc(pipeline.DATA / d["image"], d, cache)
+        r = for_doc(intake.picture(pipeline.DATA / d["image"], pipeline.DATA, pipeline.OUT), d, cache)
         n += len(r)
     save_cache(rdir, data)
     print(f"{a.run}: {n} field boxes")
