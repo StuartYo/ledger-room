@@ -119,6 +119,10 @@ def test_an_e_invoice_that_prints_only_the_total_gets_net_and_tax_from_it():
     assert ids(res) == ["AMOUNT_MISMATCH"] and line(res) == ("HOLD", 571, "1")
     r = export.rows(res, CONFIRM)[0]
     assert (r["status"], r["net"], r["tax"], r["total"]) == ("READY", 11429, 571, 12000)
+    f["buyer_ubn"] = None                    # a consumer invoice claims no tax: the line shows only what is printed
+    r = export.rows({**res, "exceptions": []})[0]
+    assert (r["status"], r["net"], r["tax"]) == ("NOT_IN_FILE", "", "")
+    f["buyer_ubn"] = CLIENT["ubn"]
     recs, skipped = export.media_records(res, {CLIENT["ubn"]: "123456789"}, review=CONFIRM)
     assert skipped == [] and recs[CLIENT["ubn"]][0][49:73] == "000000011429" + "1" + "0000000571" + "1"
 

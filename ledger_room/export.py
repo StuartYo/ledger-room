@@ -270,6 +270,8 @@ def _lines(result: dict) -> list[tuple[dict, list[str]]]:
                 notes.append("Art. 19 to confirm: code 3 unless bought for resale or as a business cost")
             if any(e["rule_id"] == "PERIOD_MISMATCH" and e["severity"] == "warning" for e in exs):
                 notes.append("prior-period voucher: deferred claim (Enforcement Rules Art. 29)")
+        if not code:
+            net = f.get("net")      # no tax worked out for this line, so no net either
         if status == "NOT_IN_FILE":
             missing = []
             if "SEVERAL_INVOICES" in ids:     # the invoice that was not read may be this client's
