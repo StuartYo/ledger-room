@@ -1804,36 +1804,35 @@ async function confirmExport() {
   const ex = lastExport();
   // a locked export on a sample inbox offers demo mode, so the end of the flow can be seen without a record
   const demoOffer = p && !S.demo && canDemo() ? `<p class="demooffer">${icon("flask", 14)}<span>${esc(t("demoOffer"))}</span><button type="button" class="btn ghost sm" id="demoFromExp">${esc(t("demoStart"))}</button></p>` : "";
+  const pick = !p && !S.demo;        // the real file: Excel, or a CSV for a program that asks for one
   const html = `<table class="counts">${countRows(c)}</table>
     ${p ? `<p class="lockline">${icon("lock", 14)}${esc(t("expLocked", { n: p }))}</p>` : `<p class="muted">${t(S.demo ? "expNoteDemo" : "expNote")}</p>`}
     ${demoOffer}
     ${ex && !S.demo ? `<p class="warnline">${esc(t("expAgain", { who: ex.user, when: ago(tsMs(ex.ts)) }))}</p>` : ""}
+    ${pick ? `<p class="muted"><button type="button" class="linkbtn" id="expCsv">${esc(t("expCsv"))}</button> ${esc(t("expCsvWhy"))}</p>` : ""}
     ${S.demo ? "" : `<p><a class="dl2" href="api/export-summary?run=${encodeURIComponent(S.runId)}">${icon("download", 14)}${t("expSummary")}</a></p>`}`;
+  let kind = "xlsx";
   const setup = (dlg) => {
     const b = $("#demoFromExp", dlg);
     if (b) b.onclick = () => { dlg.close("cancel"); startDemo(); };
+    if (pick) $("#expCsv").onclick = () => { kind = "csv"; dlg.close("ok"); };
     (p ? $("#cfCancel") : $("#cfOk")).focus();
   };
-  if (!(await ask(t(S.demo ? "confirmExpTitleDemo" : "confirmExpTitle"), html, p ? null : t(S.demo ? "expGoDemo" : "expGo"), setup))) return;
+  if (!(await ask(t(S.demo ? "confirmExpTitleDemo" : "confirmExpTitle"), html, p ? null : t(S.demo ? "expGoDemo" : "expXlsx"), setup))) return;
   if (S.demo) return demoExport();
-  return realExport();
+  return realExport(kind);
 }
 // the real export: the server writes it to the review log; the file is saved here and the result screen shows it
-async function realExport() {
+async function realExport(kind) {
   const run = S.runId;
   let r;
-  try { r = await fetch(`api/export?run=${encodeURIComponent(run)}${um()}`); } catch (e) { setOffline(true); toast(t("expFail")); return; }
-  setOffline(false);
-  if (r.status === 401) { await login(); return realExport(); }
-  if (!r.ok) { let b = {}; try { b = await r.json(); } catch (e) { /* not JSON */ } toast(b.error || t("expFail")); return; }
-  const csv = await r.text();
-  const name = (/filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "") || [])[1] || `ledger_room_${run}_media.csv`;
-  const media = { name, csv };
-  saveFile(media);
+  try { r = await j(`api/export?run=${encodeURIComponent(run)}&format=both${um()}`); } catch (e) { toast(said(e.body) || t("expFail")); return; }
+  saveFile(r[kind]);
   await loadReview();
   const ex = lastExport();
-  showResult({ demo: false, run, counts: exportCounts(), media,
-    files: [media, { name: `ledger_room_${run}_401_summary.csv`, href: `api/export-summary?run=${encodeURIComponent(run)}` }],
+  showResult({ demo: false, run, counts: exportCounts(), media: r.csv,
+    files: [{ ...r.xlsx, note: "resXlsxNote" }, { ...r.csv, note: "resMediaNote" },
+      { name: `ledger_room_${run}_401_summary.csv`, href: `api/export-summary?run=${encodeURIComponent(run)}`, note: "resSummaryNote" }],
     who: ex?.user || S.me?.user || "", ts: ex?.ts || new Date().toISOString() });
 }
 
@@ -1868,15 +1867,16 @@ function restartDemo() {
   renderAll();
 }
 // every voucher still waiting that has a suggestion gets it (in this tab only); Z takes them all back.
-// The ones that need the paper stay for the person
-function demoFill() {
-  const list = undecided().filter((it) => it.suggest);
+// The ones that need the paper stay for the person, or go to the next period so the demo can reach the export
+const demoFill = () => demoDecide(undecided().filter((it) => it.suggest), (it) => it.suggest, "demoFilled");
+const demoDefer = () => demoDecide(undecided(), () => "defer", "demoDeferred");
+function demoDecide(list, pick, msg) {
   if (!list.length) return;
   const at = Date.now();
   const prev = list.map((it) => ({ id: it.doc_id, d: null }));
-  list.forEach((it) => applyDemo(it.doc_id, it.suggest, at));
+  list.forEach((it) => applyDemo(it.doc_id, pick(it), at));
   S.last = { run: S.runId, prev, demo: true };
-  toast(t("demoFilled", { n: list.length }), undoLast);
+  toast(t(msg, { n: list.length }), undoLast);
   if (S.screen === "review") closeReview(); else renderAll();
 }
 function renderDemo() {
@@ -1887,8 +1887,9 @@ function renderDemo() {
   if (!S.demo) { bar.innerHTML = ""; return; }
   const m = undecided().filter((it) => it.paper).length, n = undecided().length - m;
   bar.innerHTML = `${icon("flask", 15)}<b>${esc(t("demoTitle"))}</b><span class="dtxt">${esc(t("demoLine"))}</span><span class="sp"></span>
-    ${n ? `<button class="btn sm ghost" id="demoFill">${esc(t(m ? "demoFillPaper" : "demoFill", { n, m }))}</button>` : m ? `<span class="dleft">${esc(t("demoPaperLeft", { m }))}</span>` : ""}<button class="btn sm ghost" id="demoEnd">${esc(t(S.me?.booth ? "gNextOne" : "demoEnd"))}</button>`;
+    ${n ? `<button class="btn sm ghost" id="demoFill">${esc(t(m ? "demoFillPaper" : "demoFill", { n, m }))}</button>` : m ? `<span class="dleft">${esc(t("demoPaperLeft", { m }))}</span><button class="btn sm ghost" id="demoDefer">${esc(t("demoDefer", { m }))}</button>` : ""}<button class="btn sm ghost" id="demoEnd">${esc(t(S.me?.booth ? "gNextOne" : "demoEnd"))}</button>`;
   $("#demoFill") && ($("#demoFill").onclick = demoFill);
+  $("#demoDefer") && ($("#demoDefer").onclick = demoDefer);
   $("#demoEnd").onclick = endDemo;
 }
 async function demoExport() {
@@ -1899,13 +1900,14 @@ async function demoExport() {
   if (S.runId !== run || !S.demo) return;
   const ts = new Date().toISOString();
   S.review.exports = [{ user: t("demoUser"), ts, counts: r.counts, demo: true }];
-  showResult({ demo: true, run, counts: exportCounts(), media: r.media, files: [r.media, r.summary], who: t("demoUser"), ts });
+  showResult({ demo: true, run, counts: exportCounts(), media: r.media, files: [{ ...r.media, note: "resMediaNote" }, { ...r.summary, note: "resSummaryNote" }], who: t("demoUser"), ts });
 }
 
 // ---------- the result screen: the end of the flow ----------
 function saveFile(f) {
   if (f.href) { location.href = f.href; return; }
-  const blob = new Blob(["\ufeff" + String(f.csv || "").replace(/^\ufeff/, "")], { type: "text/csv;charset=utf-8" });
+  const blob = f.b64 ? new Blob([Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0))], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })
+    : new Blob(["\ufeff" + String(f.csv || "").replace(/^\ufeff/, "")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = f.name;
   document.body.appendChild(a); a.click(); a.remove();
@@ -1951,11 +1953,11 @@ function renderResult() {
   $("#resAgain") && ($("#resAgain").onclick = restartDemo);
   $("#resLog") && ($("#resLog").onclick = () => go("log"));
   $("#resBack").onclick = () => go("queue");
-  const kb = (f) => (f.csv ? Math.max(1, Math.round(new Blob([f.csv]).size / 1024)) : null);
+  const kb = (f) => (f.csv || f.b64 ? Math.max(1, Math.round((f.b64 ? f.b64.length * 0.75 : new Blob([f.csv]).size) / 1024)) : null);
   const lines = (f) => (f.csv ? parseCsv(f.csv).filter((x) => x.length > 1).length - 1 : null);
   $("#resFiles").innerHTML = r.files.map((f, k) => {
     const meta = [lines(f) != null ? t("resLines", { n: lines(f) }) : "", kb(f) ? `${kb(f)} KB` : ""].filter(Boolean).join(S.lang === "zh" ? "・" : " · ");
-    return `<li>${icon("fileText", 18)}<div class="grow"><b class="ftitle">${esc(k ? t("resSummaryNote") : t("resMediaNote"))}</b><div class="fmeta">${esc(meta)}</div></div>
+    return `<li>${icon("fileText", 18)}<div class="grow"><b class="ftitle">${esc(t(f.note))}</b><div class="fmeta">${esc(meta)}</div></div>
       <button class="btn ghost sm" data-file="${k}">${icon("download", 14)}<span>${esc(t("resDownload"))}</span></button><div class="fname mono">${esc(f.name)}</div></li>`;
   }).join("");
   $$("#resFiles [data-file]").forEach((b) => (b.onclick = () => saveFile(r.files[+b.dataset.file])));

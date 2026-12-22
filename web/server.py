@@ -19,6 +19,7 @@ Access control (bookkeepers' safeguard regulation Arts. 15, 17 and 19):
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
 import errno
 import http.client
@@ -926,7 +927,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/export":
             run = q.get("run", "")
             clear = q.get("unmask") == "1" and self._unmasked(s, run)
-            fmt = "xlsx" if q.get("format") == "xlsx" else "csv"
+            fmt = q.get("format") if q.get("format") in ("xlsx", "both") else "csv"
             oplog("export_media_csv", user=s["user"], run_id=run, ip=self._ip(), masked=not clear, format=fmt)
             rp = self._inside(OUT / "runs" / run / "result.json", OUT / "runs")
             result = json.loads(rp.read_text(encoding="utf-8")) if rp is not None else {}
@@ -946,6 +947,10 @@ class H(BaseHTTPRequestHandler):
                                     filed=period_check.export_record(result, review))
                 if not clear:
                     text = privacy.mask_csv(text, privacy.personal_names(result))
+                if fmt == "both":       # the page saves one and shows the lines of the other: one export, one entry on record
+                    name = f"ledger_room_{run}_media_reviewed{'' if clear else '_masked'}"
+                    return self._json({"csv": {"name": name + ".csv", "csv": text}, "xlsx": {
+                        "name": name + ".xlsx", "b64": base64.b64encode(voucher_export.csv_as_xlsx(text)).decode("ascii")}})
                 b = voucher_export.csv_as_xlsx(text) if fmt == "xlsx" else text.encode("utf-8")
                 name = f"ledger_room_{run}_media_reviewed{'' if clear else '_masked'}.{fmt}"
                 ctype = voucher_export.XLSX_TYPE if fmt == "xlsx" else "text/csv; charset=utf-8"

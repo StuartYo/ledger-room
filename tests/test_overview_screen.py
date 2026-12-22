@@ -288,3 +288,46 @@ def test_what_only_the_real_program_can_do_stays_out_of_demo_and_booth():
       };
       return [see({}), see({ demo: true }), see({ booth: true })];""")
     assert r == [[True, True, True], [False, False, False], [False, False, False]]
+
+
+# ---------- the export ----------
+def test_the_export_saves_excel_and_offers_csv_as_the_second_choice():
+    r = ui("""
+      const saved = []; ctx.atob = atob;
+      ctx.URL = { createObjectURL: (b) => { saved.push([b.type, b.size]); return "blob:x"; }, revokeObjectURL() {} };
+      const go = async (csv) => {
+        start([["a", [], {}]]); S.review.status = { a: "READY" }; saved.length = 0;
+        const urls = [];
+        answer({ "api/export": (u) => { urls.push(u); return { csv: { name: "m.csv", csv: "client_id,status\\nC1,READY\\n" }, xlsx: { name: "m.xlsx", b64: "UEsDBA==" } }; },
+          "api/review": { ...S.review, exports: [{ user: "amy", ts: "2026-12-23T00:00:00Z" }] } });
+        const p = page("confirmExport()"), ok = document.querySelector("#cfOk").textContent, body = text("#cfBody");
+        if (csv) document.querySelector("#expCsv").onclick(); else document.querySelector("#confirm").close("ok");
+        await p;
+        return { ok, body, urls, saved: [...saved], files: text("#resFiles"), screen: S.screen, rows: S.result.rows.length };
+      };
+      return [await go(false), await go(true)];""")
+    excel, csv_ = r
+    assert "Excel" in excel["ok"] and "CSV" in excel["body"] and "開頭的 0" in excel["body"]
+    assert excel["urls"] == ["api/export?run=x-20261101-000000-live&format=both"]           # one request, one entry on record
+    assert excel["saved"][0][0].endswith("sheet") and excel["saved"][0][1] == 4
+    assert csv_["saved"][0][0].startswith("text/csv")
+    for x in r:
+        assert x["screen"] == "result" and x["rows"] == 2 and len(x["saved"]) == 1
+        assert "m.xlsx" in x["files"] and "m.csv" in x["files"] and "401_summary" in x["files"]
+
+
+def test_the_demo_can_be_walked_to_the_export_with_vouchers_that_need_the_paper():
+    r = ui("""
+      const paper = [{ rule_id: "READ_REVIEW", evidence_fields: ["date"] }];
+      start([["a", ["DUP_CROSS_MONTH"], {}], ["b", paper, {}], ["c", paper, {}]]);
+      const real = !!button("#demoBar", "demoDefer");
+      page("startDemo()"); const first = !!button("#demoBar", "demoDefer");
+      page("demoFill()"); const bar = text("#demoBar");
+      document.querySelector("#demoDefer").onclick();
+      const out = { real, first, bar, decided: decided(), left: text("#demoBar"), exp: button("#ovBtns", "exportBtn") };
+      page("undoLast()");
+      return { ...out, undone: decided() };""")
+    assert r["real"] is False and r["first"] is False           # the suggestions first; never outside demo mode
+    assert "剩下 2 張要看紙本" in r["bar"] and "這 2 張先留到下期" in r["bar"]
+    assert r["decided"] == {"a": "exclude", "b": "defer", "c": "defer"} and "要看紙本" not in r["left"]
+    assert "primary" in r["exp"] and r["undone"] == {"a": "exclude"}

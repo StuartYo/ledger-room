@@ -26,7 +26,7 @@ function el(tagName = "DIV") {
     classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c),
       toggle: (c, on) => ((on ?? !cls.has(c)) ? cls.add(c) : cls.delete(c)) },
     querySelector: (s) => (s.startsWith("input[name=gd]") ? el("INPUT") : null), querySelectorAll: () => [], closest: () => null, addEventListener() {}, insertAdjacentHTML() {},
-    appendChild() {}, scrollIntoView() {}, focus() {}, blur() {}, select() {},
+    appendChild() {}, scrollIntoView() {}, focus() {}, blur() {}, select() {}, click() {}, remove() {},
     getBoundingClientRect: () => ({ left: 0, right: 0, top: 0, bottom: 0 }),
     setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] ?? null; }, removeAttribute(k) { delete this.attrs[k]; },
     replaceWith(x) { for (const [k, v] of els) if (v === this) els.set(k, x); },
