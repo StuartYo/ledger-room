@@ -1,6 +1,12 @@
 @echo off
-rem UTF-8 without BOM, CRLF. chcp has to come before the first line that is not ASCII.
+rem UTF-8 without BOM, CRLF. The code page is switched and this file opened again, as in the start file (which says why).
+if defined LEDGER_START_UTF8 goto utf8
+set LEDGER_START_UTF8=1
 chcp 65001 >nul
+"%ComSpec%" /d /c call "%~f0" %*
+exit /b %errorlevel%
+
+:utf8
 title Ledger Room 安裝
 cd /d "%~dp0"
 set PYTHONIOENCODING=utf-8

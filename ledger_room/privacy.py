@@ -338,7 +338,7 @@ def find_sets(client_id: str, data_dir: Path) -> list[str]:
         if cj.parent.name == "out":
             continue
         try:
-            ids = {c.get("id") for c in json.loads(cj.read_text(encoding="utf-8")).get("clients", [])}
+            ids = {c.get("id") for c in json.loads(cj.read_text(encoding="utf-8-sig")).get("clients", [])}
         except (ValueError, OSError):
             ids = set()
         if client_id in ids or (cj.parent / "clients" / client_id).is_dir():
@@ -404,7 +404,7 @@ def _rewrite_csv(path: Path, cid: str, doc_ids: set[str], same_set: bool):
 
 
 def _rewrite_clients(path: Path, cid: str):
-    cfg = json.loads(path.read_text(encoding="utf-8"))
+    cfg = json.loads(path.read_text(encoding="utf-8-sig"))     # Notepad may add a byte-order mark
     cl = cfg.get("clients", [])
     gone = [c for c in cl if c.get("id") == cid]
     if not gone:

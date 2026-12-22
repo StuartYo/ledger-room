@@ -16,12 +16,7 @@ if errorlevel 1 (
   echo.
   echo Ledger Room 還沒有裝好，所以開不起來。
   echo.
-  echo 在這個資料夾打開命令提示字元，依序執行下面兩行。電腦要先裝好 Python 3.12，這一步要連網。
-  echo.
-  echo     python -m venv .venv
-  echo     .venv\Scripts\python -m pip install -r requirements.txt
-  echo.
-  echo 裝好以後，再按兩下 啟動.bat。
+  echo 先按兩下 安裝.bat，裝好以後再按兩下 啟動.bat。
   echo.
   echo 按任意鍵關掉這個視窗。
   pause >nul

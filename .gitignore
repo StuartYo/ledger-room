@@ -22,8 +22,25 @@ eval/runs/
 *.log
 .claude/
 
-# private real-data inboxes (never committed)
-data/private_*/
+# inboxes are never committed: a folder someone adds under data/ holds a real company's invoices.
+# The synthetic and public sets that ship with the project are the exceptions.
+data/*/
+!data/範本/
+!data/blind3/
+!data/control_after/
+!data/control_before/
+!data/demo/
+!data/filed/
+!data/hard/
+!data/heldout/
+!data/heldout2/
+!data/main/
+!data/period_synthetic/
+!data/platform/
+!data/real_intl/
+!data/real_tw/
+!data/real_tw2/
+!data/samples/
 eval/*private_*
 
 # local security-scan reports (never committed)

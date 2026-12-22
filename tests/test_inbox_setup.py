@@ -122,8 +122,10 @@ def test_demo_mode_is_refused_for_an_old_real_result_even_when_its_inbox_is_gone
 
 # ---------------------------------------------------------------- files on disk
 
-def test_the_start_file_is_one_cmd_can_read():
-    b = (ROOT / "啟動.bat").read_bytes()
+@pytest.mark.parametrize("name", ["安裝.bat", "啟動.bat", "展示.bat"])
+def test_the_start_file_is_one_cmd_can_read(name):
+    b = (ROOT / name).read_bytes()
+    assert b"LEDGER_START_UTF8 goto utf8" in b
     assert b.count(b"\n") == b.count(b"\r\n") and not b.startswith(b"\xef\xbb\xbf")
     assert b[:b.index(b"chcp 65001")].isascii()
 
@@ -152,12 +154,47 @@ def test_what_the_start_file_says_is_shown_whole(tmp_path, failing):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="cmd.exe")
-def test_the_start_file_says_what_to_install(tmp_path):
+@pytest.mark.parametrize("name", ["啟動.bat", "展示.bat"])
+def test_the_start_file_says_what_to_install(tmp_path, name):
     d = tmp_path / "記帳 資料夾 (1)"
     d.mkdir()
-    shutil.copy(ROOT / "啟動.bat", d)
-    r = subprocess.run(["cmd", "/c", str(d / "啟動.bat")], stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+    for f in {"啟動.bat", name}:
+        shutil.copy(ROOT / f, d)
+    r = subprocess.run(["cmd", "/c", str(d / name)], stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
                        creationflags=subprocess.CREATE_NO_WINDOW)
     out = r.stdout.decode("utf-8")
     assert r.returncode == 1 and r.stderr == b""
-    assert "還沒有裝好" in out and r".venv\Scripts\python -m pip install -r requirements.txt" in out
+    assert "還沒有裝好" in out and "先按兩下 安裝.bat" in out
+
+
+@pytest.mark.skipif(os.name != "nt", reason="cmd.exe")
+@pytest.mark.parametrize("codes,says", [((1,), "還沒有 Python 3.12"), ((0, 1), "沒有裝完"), ((0, 0, 1), "沒有裝完"),
+                                        ((0, 0, 0, 1), "沒有裝完"), ((0, 0, 0, 0), "裝好了。之後都不用連網路")])
+def test_the_installer_says_how_it_went(tmp_path, codes, says):
+    """The four commands (Python there?, environment, parts, model) replaced by their exit codes."""
+    d = tmp_path / "記帳 資料夾 (1)"
+    d.mkdir()
+    lines = (ROOT / "安裝.bat").read_bytes().decode("utf-8").replace("pause >nul", "rem").split("\r\n")
+    runs = [i for i, x in enumerate(lines) if x.startswith(("py -3.12", '".venv', "if not exist"))]
+    assert len(runs) == 4
+    for i, code in zip(runs, codes):
+        lines[i] = f"cmd /c exit {code}"
+    (d / "安裝.bat").write_bytes("\r\n".join(lines).encode("utf-8"))
+    r = subprocess.run(["cmd", "/c", str(d / "安裝.bat")], stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    out = r.stdout.decode("utf-8")
+    assert says in out and r.stderr == b"" and r.returncode == int(any(codes))
+    assert ("裝好了。" in out) == (not any(codes))
+
+
+def test_a_folder_someone_adds_is_not_put_in_git():
+    r = subprocess.run(["git", "check-ignore", "data/my_company/clients/A01/2026-11/1.jpg", "data/demo/clients.json"],
+                       cwd=ROOT, capture_output=True, text=True)
+    if r.returncode == 128:
+        pytest.skip("not a git checkout")
+    assert r.stdout.split() == ["data/my_company/clients/A01/2026-11/1.jpg"]
+
+
+def test_a_check_belongs_to_the_inbox_with_that_whole_name():
+    assert server.is_run_of("acme-20261223-120000-ab12-live", "acme")
+    assert not server.is_run_of("acme-2-20261223-120000-ab12-live", "acme")

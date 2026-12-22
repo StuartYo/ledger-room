@@ -293,7 +293,8 @@ def seed_samples() -> list[str]:
     done = []
     for src in sorted((SAMPLES / "runs").glob("*/result.json")):
         run, rd = src.parent.name, OUT / "runs"
-        if any(rd.glob(run.split("-")[0] + "-*/result.json")):
+        st = run.split("-")[0]
+        if any(is_run_of(p.parent.name, st) for p in rd.glob(f"{st}-*/result.json")):
             continue
         tmp = rd / f".{run}.tmp"        # renamed when complete: a stopped copy is not taken for a finished check
         shutil.rmtree(tmp, ignore_errors=True)
@@ -333,14 +334,18 @@ def save_job(job: dict) -> None:
         pass     # progress on disk is a convenience; the check itself goes on
 
 
+def is_run_of(name: str, set_name: str) -> bool:
+    """Is this run folder a check of this inbox? By the whole name: acme-2's runs also start with "acme-"."""
+    return re.match(re.escape(set_name) + r"-\d{8}-\d{6}(-|$)", name) is not None
+
+
 def interrupted_runs(set_name: str) -> list[dict]:
     """Checks on this inbox that ended before the last document (stopped by a person, an error, or the app closed or
     crashed) and can be continued: job.json, no result.json, and no finished check since."""
     rd = OUT / "runs"
     live_ids = {j.get("run_id") for j in JOBS.values() if j.get("status") in RUNNING}
     out = []
-    ours = re.compile(re.escape(set_name) + r"-\d{8}-\d{6}(-|$)")
-    for p in sorted((p for p in rd.glob(f"{set_name}-*") if ours.match(p.name)), reverse=True) if rd.exists() else []:
+    for p in sorted((p for p in rd.glob(f"{set_name}-*") if is_run_of(p.name, set_name)), reverse=True) if rd.exists() else []:
         if (p / "result.json").exists():
             break
         try:
@@ -502,7 +507,7 @@ def carry_over_decisions(set_name: str, run_id: str, result: dict) -> int:
     rd = OUT / "runs"
     prev = None
     for p in sorted(rd.glob(f"{set_name}-*/review.jsonl"), reverse=True):
-        if (p.parent.name != run_id and (p.parent / "result.json").exists()
+        if (p.parent.name != run_id and is_run_of(p.parent.name, set_name) and (p.parent / "result.json").exists()
                 and any(e.get("event") in ("review", "correct", "agent_override") for e in review_entries(p.parent.name))):
             prev = p.parent.name
             break

@@ -212,11 +212,14 @@ aggregates only (no images or values from private documents are in this reposito
 
 ## Run it in five steps (Windows, Python 3.12)
 
+Without a command line: double-click `安裝.bat` once (steps 1 and 2), then `啟動.bat` (step 5). `展示.bat` opens the show
+table: three questions and the sample firm, with nothing to install but step 1.
+
 1. **Install.** `python -m venv .venv` then `.venv\Scripts\python -m pip install -r requirements.txt`
 2. **Download the model once** (about 2.1 GB, the only step that needs the internet):
    `.venv\Scripts\python -m ledger_room.get_model`
    It fetches [OpenVINO/Qwen3.5-2B-int4-ov](https://huggingface.co/OpenVINO/Qwen3.5-2B-int4-ov) into
-   `E:\models\Qwen3.5-2B-int4-ov`. For another folder, set `LEDGER_MODEL_DIR` first, for example
+   `models\Qwen3.5-2B-int4-ov` in this folder. For another folder, set `LEDGER_MODEL_DIR` first, for example
    `$env:LEDGER_MODEL_DIR="C:\models\Qwen3.5-2B-int4-ov"` in PowerShell. On a B70, download
    `--repo OpenVINO/Qwen3.5-9B-int4-ov --dir E:\models\Qwen3.5-9B-int4-ov` the same way and point `LEDGER_MODEL_DIR` at it.
 3. **Test.** `.venv\Scripts\python -m pytest -q` checks the rule engine, the UBN checksum, the frozen answer keys and
@@ -227,12 +230,13 @@ aggregates only (no images or values from private documents are in this reposito
    evidence crops and `audit_log.jsonl`. Reads are cached in `data/out/cache`, so a second run with `--cache-only`
    replays them in seconds without loading the model. `--set main` runs the other inbox.
 5. **Open the web app.** `.venv\Scripts\python -m web.server`, then browse to http://127.0.0.1:8780. The page is in
-   Traditional Chinese; the button at the top right switches to English. A bar of four steps says what to do next:
-   1. **Add vouchers**: the inbox (`data/<inbox>/clients/<client>/<YYYY-MM>/*.jpg|png`) shows how many it holds.
-   2. **Check this period**: reads every voucher with the model, then runs the rules. Progress is saved after every
-      voucher; after a restart the page offers to continue without reading the finished vouchers again.
+   Traditional Chinese; the button at the top right switches to English. What to do, in order:
+   1. **Add vouchers**: the inbox (`data/<inbox>/clients/<client>/<YYYY-MM>/`) takes JPG, PNG, HEIC, PDF, TIF, WebP and BMP and
+      lists every file it cannot read, with the reason. To add your own, copy `data/範本/my_company` into `data/`.
+   2. **Check this period**: reads the vouchers it has not read yet with the model, then runs the rules. Progress is
+      saved after every voucher; it can be stopped, and continued later without reading the finished ones again.
    3. **Decide the held ones**: each held voucher shows the reason, the evidence crop and the rule, with four decisions
-      (checked OK, not deductible, leave out, next period) and a suggestion where the rule makes one. Decisions are
+      (file as read, don't claim the tax, leave it out, next period) and a suggestion where the rule makes one. Decisions are
       saved at once to `review.jsonl`, hash-chained and signed like the audit log. Keys: J / K, 1 to 4, Enter, U.
    4. **Export the filing data**: enabled once every held voucher is decided.
 
