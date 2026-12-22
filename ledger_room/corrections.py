@@ -246,6 +246,16 @@ def apply(result: dict, corr: dict[str, dict[str, dict]]) -> dict:
             if v.get("field") in c:
                 v["value"], v["provenance"] = c[v["field"]]["new"], PERSON
     out["exceptions"] = kept
+    pc = out.get("period_check") or {}
+    if "exceptions" in pc:
+        # is the corrected number, seller or amount in an earlier filing or on another client's download?
+        from .period_check import check_period
+        try:
+            again = check_period(clients, paper={**out, "period_check": None})["exceptions"]
+            pc["exceptions"] = ([e for e in pc["exceptions"] if e.get("doc_id") not in corr]
+                                + [e for e in again if e["doc_id"] in corr])
+        except Exception:
+            pass        # as in pipeline.audit: the paper check stands on its own
     s = out.get("summary")
     if isinstance(s, dict):
         s["n_exceptions"] = len(kept)

@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # allow `python web/server.py`
 
 from ledger_room import agent as agentlib  # noqa: E402
-from ledger_room import corrections, export, keys, pipeline, privacy  # noqa: E402
+from ledger_room import corrections, export, keys, period_check, pipeline, privacy  # noqa: E402
 from ledger_room.pipeline import DATA, OUT, AuditLog  # noqa: E402
 from web import users as userdb  # noqa: E402
 
@@ -402,6 +402,11 @@ _EFF: dict[str, tuple] = {}   # run -> ((review log size, mtime, result summary)
 
 
 def effective_result(result: dict, run: str) -> dict:
+    """The corrected result (corrected_result), compared with what has been exported for other periods since the check."""
+    return period_check.with_exports(corrected_result(result, run))
+
+
+def corrected_result(result: dict, run: str) -> dict:
     """result.json with the reviewers' field corrections applied and the rules checked again (corrections.apply).
     The last answer per run is kept until the review log changes (a check of the rules takes a few tenths of a second)."""
     lp = OUT / "runs" / run / "review.jsonl"
@@ -416,6 +421,15 @@ def effective_result(result: dict, run: str) -> dict:
     out = corrections.apply(base_result(result, run), corrections_of(run))
     _EFF[run] = (sig, out)
     return out
+
+
+def standing_decisions(result: dict, run: str) -> dict[str, dict]:
+    """review_state's decisions without the "file it" ones that have no effect (any more): the voucher misses a field, or
+    another period's export has claimed it since."""
+    missing = missing_of(result)
+    late = {e["doc_id"]: e["exported_at"] for e in result.get("exceptions", []) if e.get("exported_at")}
+    return {k: v for k, v in review_state(run)[0].items()
+            if v["decision"] not in ("confirm", "nondeductible") or (k not in missing and v["ts"] >= late.get(k, ""))}
 
 
 def missing_of(result: dict) -> dict[str, list[str]]:
@@ -616,14 +630,13 @@ class H(BaseHTTPRequestHandler):
             if rp is None:
                 return self._json({"error": "not found"}, 404)
             result = effective_result(json.loads(rp.read_text(encoding="utf-8")), run)
-            dec, exports = review_state(run)
+            exports = review_state(run)[1]
             try:
                 status = {r["doc_id"]: r["status"] for r in export.rows(result)}
             except (KeyError, TypeError, ValueError):
                 status = {}
             missing = missing_of(result)
-            # a decision to file a voucher that (again) misses a field has no effect: it waits for a person
-            dec = {k: v for k, v in dec.items() if not (k in missing and v["decision"] in ("confirm", "nondeductible"))}
+            dec = standing_decisions(result, run)
             if not (q.get("unmask") == "1" and self._unmasked(s, run)):
                 names = privacy.personal_names(result) if "docs" in result else ()
                 dec = {k: privacy.mask_entries([v], names)[0] for k, v in dec.items()}
@@ -673,15 +686,17 @@ class H(BaseHTTPRequestHandler):
             if "docs" in result and "clients" in result:
                 result = effective_result(result, run)     # the reviewers' field corrections, rules checked again
                 # the reviewers' decisions (review.jsonl) applied; the export itself goes into that log too
-                dec, _ = review_state(run)
                 review = {k: {"decision": v["decision"], "user": v["user"], "note": v.get("note") or ""}
-                          for k, v in dec.items()}
+                          for k, v in standing_decisions(result, run).items()}
                 text = export.reviewed_csv_text(result, review)
                 counts: dict[str, int] = {}
                 for r in export.rows(result, review):
                     counts[r["status"]] = counts.get(r["status"], 0) + 1
                 review_log(run).add("export", user=s["user"], counts=counts, reviewed=len(review), masked=not clear,
-                                    corrected_fields=result.get("summary", {}).get("n_corrected_fields", 0))
+                                    corrected_fields=result.get("summary", {}).get("n_corrected_fields", 0),
+                                    # what the next period is compared with (period_check.load_exported)
+                                    set=result.get("summary", {}).get("set") or run,
+                                    filed=period_check.export_record(result, review))
                 if not clear:
                     text = privacy.mask_csv(text, privacy.personal_names(result))
                 b = text.encode("utf-8")

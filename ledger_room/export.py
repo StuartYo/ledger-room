@@ -6,7 +6,7 @@ status that says whether the line can go into this period's filing:
   READY       shown as "pre-checked (a bookkeeper still signs off every line)": no blocking exception; deduction
               code 1, or 3 when Art. 19 makes the input tax non-deductible. Not a sign-off: the 記帳士 still checks
               every line before filing.
-  HOLD        a blocking exception (bad UBN, duplicate, date after the period, header/date conflict, unconfirmed read,
+  HOLD        a blocking exception (bad UBN, duplicate, already claimed in another period, date after the period, header/date conflict, unconfirmed read,
               net + tax not equal to the total, a tax of 0, buyer UBN unreadable, a receipt that prints a tax amount but
               is not a voucher kind Ledger Room recognises, a customs certificate to key by hand), or a decision to file
               it while a field the filing needs is still missing (missing_fields)
@@ -43,7 +43,7 @@ from . import rules
 FORMAT_CODE = {"triplicate_invoice": "21", "e_invoice": "25", "two_part_register": "22"}
 BLOCKING = {"UBN_CHECKSUM", "DUP_CROSS_MONTH", "DUP_CROSS_CLIENT", "READ_REVIEW", "AMOUNT_MISMATCH", "BUYER_PRESUMED",
             "RECEIPT_TAX_UNVERIFIED", "CUSTOMS_KEY_BY_HAND", "VOID_ON_PLATFORM", "ZERO_TAX",
-            # period check (period_check.py): never in a run's own exceptions, listed so every caller holds them
+            # period check (period_check.py): in result["period_check"]["exceptions"], not in the run's own
             "DUP_PRIOR_FILING", "PLATFORM_AMOUNT_DIFF", "PLATFORM_RECORD_CONFLICT"}
 STATUS_LABEL = {
     "READY": "pre-checked (a bookkeeper still signs off every line)",
@@ -81,7 +81,7 @@ NEEDS = {"two_part_register": ("invoice_no", "date", "seller_ubn", "buyer_ubn", 
          "customs_payment": ("invoice_no", "date", "net", "tax")}
 
 
-def _voucher_no(f: dict, kind: str | None) -> str:
+def voucher_no(f: dict, kind: str | None) -> str:
     v = (f.get("customs_cert_no") if kind == "customs_payment" else None) or f.get("invoice_no") or ""
     return v.upper().replace(" ", "")
 
@@ -104,7 +104,7 @@ def _missing(d: dict, kind: str | None) -> list[str]:
             needs = ("date", "total")   # an expense voucher: no input tax to file
         elif dt != "customs_payment" and "total" not in needs:
             needs += ("total",)
-    no = _voucher_no(f, kind)
+    no = voucher_no(f, kind)
     for k in needs:
         if k == "invoice_no":
             ok = (_CUSTOMS_NO.match(no) if kind == "customs_payment" else
@@ -187,7 +187,8 @@ def _lines(result: dict) -> list[tuple[dict, list[str]]]:
     """Each document's export line and the fields it still needs before it can be filed."""
     clients = {c["id"]: c for c in result["clients"]}
     ex_by_doc: dict[str, list[dict]] = {}
-    for e in result["exceptions"]:
+    period = (result.get("period_check") or {}).get("exceptions", [])
+    for e in result["exceptions"] + [e for e in period if e.get("source") == "paper" and e["rule_id"] in BLOCKING]:
         ex_by_doc.setdefault(e["doc_id"], []).append(e)
     out = []
     for d in result["docs"]:
@@ -493,7 +494,7 @@ def media_records(result: dict, tax_reg_no: dict[str, str], *, include_hold: boo
                                                     or kind == "transport_ticket")
         amount = f.get("total") if incl else r["net"]
         tax = 0 if incl else r["tax"]
-        voucher_no = _voucher_no(f, kind) if r["format_code_格式代號"] == "28" else (r["invoice_no"] or "").upper()
+        no = voucher_no(f, kind) if r["format_code_格式代號"] == "28" else (r["invoice_no"] or "").upper()
         reason = None
         if not r["date"]:
             reason = "no date"
@@ -506,7 +507,7 @@ def media_records(result: dict, tax_reg_no: dict[str, str], *, include_hold: boo
                 rec = media_record(fmt=r["format_code_格式代號"], tax_reg_no=tax_reg_no[cu],
                                    serial=len(out.get(cu, [])) + 1, date=r["date"],
                                    buyer_ubn=r["buyer_ubn"] or cu,   # a ticket has no buyer UBN: the filer is the buyer
-                                   seller_ubn=r["seller_ubn"], voucher_no=voucher_no,
+                                   seller_ubn=r["seller_ubn"], voucher_no=no,
                                    amount=int(amount), tax=int(tax), deduction=r["deduction_code_扣抵代號"])
                 out.setdefault(cu, []).append(rec)
         except ValueError as e:
