@@ -1061,19 +1061,16 @@ def postprocess(obj: dict, lines: list[Line], asked: str | None = None) -> tuple
         if d:
             put_box("date", next((l for dd, l in date_c if dd == d), None))
 
-    period = N.parse_period(obj.get("period"))
-    if period is None:   # fall back to a printed header in OCR
-        for l in lines:
-            p = N.parse_period(l.text)
-            if p:
-                period = p
-                put_box("invoice_period", l)
-                break
-    else:
-        for l in lines:
-            if N.parse_period(l.text) == period:
-                put_box("invoice_period", l)
-                break
+    # period: the header OCR read on the page decides; the model's is used only when OCR read none. A small model often
+    # copies the prompt's own example back ("... header such as 115年09-10月 ..."): that is not a reading.
+    said = str(obj.get("period") or "")
+    period = None if "such as" in said else N.parse_period(said)
+    printed = [(p, l) for l in lines if (p := N.parse_period(l.text))]
+    if printed:
+        if period and period not in [p for p, _ in printed]:
+            prov["invoice_period"] = "unconfirmed"
+        period, l = next((x for x in printed if x[0] == period), printed[0])
+        put_box("invoice_period", l)
 
     # items: keep model items that are on the page, add OCR rows from the item table
     items = []
