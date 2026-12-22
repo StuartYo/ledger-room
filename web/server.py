@@ -5,6 +5,7 @@ python -m web.server --host 0.0.0.0 --cert cert.pem --key key.pem
                                      # office LAN over HTTPS: refuses to start until user accounts exist
                                      # (python -m web.users add); use --behind-tls-proxy instead of --cert/--key
                                      # when an HTTPS reverse proxy sits in front
+python -m web.server --booth         # a show table: the guessing game and demo mode, nothing can be changed or saved
 
 Access control (bookkeepers' safeguard regulation Arts. 15, 17 and 19):
   * binds to 127.0.0.1 unless told otherwise;
@@ -55,7 +56,7 @@ SESSION_S = 8 * 3600
 MAX_FAILS, LOCK_S = 5, 300
 MAX_IP_FAILS = 20
 MAX_BODY = 10_000
-CFG = {"users": {}, "local": True, "host": "127.0.0.1", "port": 8780, "tls": False, "secure": False}
+CFG = {"users": {}, "local": True, "host": "127.0.0.1", "port": 8780, "tls": False, "secure": False, "booth": False}
 RUN_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 OPLOG: AuditLog | None = None
 _reader = None
@@ -75,6 +76,8 @@ OVERRIDE_LOCK = threading.Lock()
 RUNNING = {"queued", "loading model", "reading", "agent"}
 UI_INBOXES = ROOT / "web" / "inboxes.json"
 SAMPLES = DATA / "samples"            # finished checks of synthetic inboxes, in git (scripts/make_samples.py)
+BOOTH_SET = "demo"                    # --booth shows this inbox only: none of its tax IDs belongs to a real business
+BOOTH_REFUSAL = {"error": "show table mode: nothing can be changed or saved here", "code": "booth"}
 BOX_CACHE: dict[str, dict] = {}       # run id -> runs/<run>/field_boxes.json (tight field boxes, drawing only)
 BOX_LOCK = threading.Lock()
 
@@ -171,12 +174,13 @@ def attachment(name: str) -> str:
 
 def ui_inbox_names() -> dict[str, dict] | None:
     """{set: {"zh", "en"}} from web/inboxes.json, in display order; None lists every inbox (--all-inboxes)."""
-    if CFG.get("all_inboxes"):
+    if CFG.get("all_inboxes") and not CFG["booth"]:
         return None
     try:
-        return json.loads(UI_INBOXES.read_text(encoding="utf-8"))["inboxes"]
+        names = json.loads(UI_INBOXES.read_text(encoding="utf-8"))["inboxes"]
     except (OSError, ValueError, KeyError):
         return {}
+    return {k: v for k, v in names.items() if k == BOOTH_SET} if CFG["booth"] else names
 
 
 def inboxes() -> list[dict]:
@@ -573,6 +577,9 @@ class H(BaseHTTPRequestHandler):
         if path in ("/api/result", "/api/export", "/api/audit-log", "/api/review", "/api/export-summary", "/api/boxes") \
                 and not valid_run(q.get("run", "")):
             return self._json({"error": "bad run"}, 400)
+        if CFG["booth"] and (path in ("/api/export", "/api/export-summary")       # these two write a log or a file
+                             or path.startswith("/img/") and not path.startswith(f"/img/{BOOTH_SET}/")):
+            return self._json(BOOTH_REFUSAL, 403)
         if path in ("/", "/index.html"):
             return self._file(STATIC / "index.html", STATIC)
         if path == "/favicon.ico":      # browsers ask for it at the root whatever the page links
@@ -583,7 +590,7 @@ class H(BaseHTTPRequestHandler):
             me = self._session()
             tz = server_utc_offset_s()   # run ids carry the server's local time; the page needs this to show "x min ago"
             return self._json({"user": me["user"], "role": me["role"], "local": CFG["local"], "tz_offset_s": tz,
-                               "can_unmask": privacy.can_unmask(me["role"])} if me else
+                               "can_unmask": privacy.can_unmask(me["role"]), "booth": CFG["booth"]} if me else
                               {"user": None, "local": CFG["local"], "tz_offset_s": tz})
         if path.startswith("/img/"):    # receipt images only: not clients.json, not data/out (results, logs, cache)
             p = DATA / path[len("/img/"):]
@@ -810,7 +817,7 @@ class H(BaseHTTPRequestHandler):
             boxes = tight_boxes.for_doc(img, d, cache)
         except Exception as e:      # drawing only: the page keeps the reader's boxes
             return self._json({"boxes": {}, "error": f"{type(e).__name__}"})
-        if len(cache) != n0:
+        if len(cache) != n0 and not CFG["booth"]:
             with BOX_LOCK:
                 tight_boxes.save_cache(OUT / "runs" / run, data)
         return self._json({"boxes": boxes, "image_size": d.get("image_size")})
@@ -965,6 +972,8 @@ class H(BaseHTTPRequestHandler):
         body = self._body()
         if body is None:
             return
+        if CFG["booth"] and path != "/api/demo-export":     # the one POST that writes nothing
+            return self._json(BOOTH_REFUSAL, 403)
         if path == "/api/login":
             return self._login(body)
         if path == "/api/logout":
@@ -1088,7 +1097,7 @@ class Server(ThreadingHTTPServer):
 
 
 def main():
-    global OPLOG
+    global OPLOG, OUT
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8780)
@@ -1105,6 +1114,9 @@ def main():
                     help="list every inbox under data/ (development); by default only those in web/inboxes.json")
     ap.add_argument("--behind-tls-proxy", action="store_true",
                     help="plain HTTP here, but only an HTTPS reverse proxy reaches this port; marks the cookie Secure")
+    ap.add_argument("--booth", action="store_true",
+                    help="a show table: opens on the guessing game, shows the synthetic sample inbox only, refuses "
+                         "every request that writes, and neither reads nor writes data/out")
     a = ap.parse_args()
     # The app always runs strict reading unless told not to (docs/strict.md): a filing value needs two agreeing
     # sources, otherwise a person sees it. LEDGER_STRICT_READ=0 or --not-strict turns it off for development.
@@ -1112,7 +1124,8 @@ def main():
     if bool(a.cert) != bool(a.key):
         sys.exit("--cert and --key go together.")
     CFG["all_inboxes"] = a.all_inboxes
-    CFG["users"] = userdb.load()
+    CFG["booth"] = a.booth
+    CFG["users"] = {} if a.booth else userdb.load()
     CFG["local"] = not CFG["users"]
     CFG["host"] = a.host
     if a.proxy_origin:
@@ -1137,8 +1150,11 @@ def main():
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(a.cert, a.key)
-    seed_samples()
-    OPLOG = AuditLog(OUT / "oplog.jsonl", append=True)
+    if a.booth:
+        OUT = SAMPLES
+    else:
+        seed_samples()
+        OPLOG = AuditLog(OUT / "oplog.jsonl", append=True)
     oplog("server_start", host=a.host, port=a.port, mode="single local user" if CFG["local"] else
           f"{len(CFG['users'])} accounts", key_file=str(keys.audit_key_path()), strict=pipeline.STRICT)
     enc = privacy.encryption_self_check(DATA)       # warns on stderr when not encrypted; never blocks

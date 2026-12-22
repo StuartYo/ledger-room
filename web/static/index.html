@@ -41,7 +41,7 @@
     <div class="canvas">
       <!-- overview: title, period strip, the queue, clients and the export checklist -->
       <section class="screen" id="v-queue">
-        <p class="lede" id="ovLede"></p>
+        <div class="lederow"><p class="lede" id="ovLede"></p><button class="linkbtn" id="guessBtn" data-i18n="gEntry" hidden></button></div>
         <div class="titlerow">
           <div class="grow"><h1 id="ovTitle"></h1><p id="ovSub"></p></div>
           <div class="btns" id="ovBtns"></div>
@@ -126,6 +126,9 @@
         </div>
       </section>
 
+      <!-- three questions a visitor answers before seeing how the program works (guess.js) -->
+      <section class="screen" id="v-guess"></section>
+
       <section class="screen" id="v-documents">
         <div class="titlerow"><div class="grow"><h1 data-i18n="docsTitle"></h1><p id="docsSub"></p></div></div>
         <div class="card docscard"><div id="docGrid" class="docgrid"></div></div>
@@ -182,6 +185,7 @@
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="static/i18n.js"></script>
 <script src="static/agent_counts.js"></script>
+<script src="static/guess.js"></script>
 <script src="static/app.js"></script>
 </body>
 </html>

@@ -306,6 +306,7 @@ async function init() {
   $("#boxToggle").onclick = toggleFields; $("#fieldToggle").onclick = toggleFields;
   $("#miniToggle").onclick = toggleMini;
   $("#demoBtn").onclick = startDemo;
+  $("#guessBtn").onclick = startGuess;
   applyMini();
   window.addEventListener("resize", () => { if (S.screen === "review") { layoutPaper(); redrawBoxes(); } else fadeClients(); });
   $("#clients").addEventListener("scroll", fadeClients, { passive: true });
@@ -319,6 +320,7 @@ async function init() {
   const first = S.boxes.some((b) => b.set === want) ? want : S.boxes[0]?.set;
   renderInboxSelect(first);
   status();
+  if (S.me.booth) return startBooth();
   go(S.page);
   if (first) await loadInbox(first);
   flush();
@@ -558,11 +560,13 @@ function go(page) {
   renderAll();
 }
 function renderAll() {
-  ["queue", "review", "documents", "log", "result"].forEach((p) => ($("#v-" + p).classList.toggle("on", S.screen === p)));
+  ["queue", "review", "documents", "log", "result", "guess"].forEach((p) => ($("#v-" + p).classList.toggle("on", S.screen === p)));
   $$("[data-nav]").forEach((b) => b.classList.toggle("on", b.dataset.nav === (S.screen === "review" ? (S.view?.mode ? "queue" : S.page) : S.screen === "result" ? "queue" : S.screen)));
   $("#ovLede").innerHTML = t("lede");
   renderDemo();
   renderKeybar();
+  $("#guessBtn").hidden = !canGuess();
+  if (S.screen === "guess") return drawGuess();
   if (!S.inbox) return;
   renderInboxSelect(S.set);
   const p = pendingMust().length;
@@ -1397,6 +1401,7 @@ function renderKeybar() {
 }
 function onKey(e) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (guessKey(e)) return;
   const inField = /INPUT|SELECT|TEXTAREA/.test(e.target.tagName);
   if (e.key === "Escape") {
     if (!$$(".pop").every((p) => p.hidden)) { closePops(); return; }
@@ -1643,6 +1648,7 @@ function startDemo() {
   renderAll();
 }
 async function endDemo() {
+  if (S.me?.booth) return resetGuess();
   S.demo = false; S.demoRun = null; S.last = null; S.result = null;
   if (S.screen === "result") S.screen = S.page;
   await loadReview();
@@ -1673,7 +1679,7 @@ function renderDemo() {
   if (!S.demo) { bar.innerHTML = ""; return; }
   const n = S.inbox ? undecided().length : 0;
   bar.innerHTML = `${icon("flask", 15)}<b>${esc(t("demoTitle"))}</b><span class="dtxt">${esc(t("demoLine"))}</span><span class="sp"></span>
-    ${n ? `<button class="btn sm ghost" id="demoFill">${esc(t("demoFill", { n }))}</button>` : ""}<button class="btn sm ghost" id="demoEnd">${esc(t("demoEnd"))}</button>`;
+    ${n ? `<button class="btn sm ghost" id="demoFill">${esc(t("demoFill", { n }))}</button>` : ""}<button class="btn sm ghost" id="demoEnd">${esc(t(S.me?.booth ? "gNextOne" : "demoEnd"))}</button>`;
   $("#demoFill") && ($("#demoFill").onclick = demoFill);
   $("#demoEnd").onclick = endDemo;
 }
@@ -1731,7 +1737,7 @@ function renderResult() {
   const decided = body.filter((x) => x[head.indexOf("review_decision")]).length;
   $("#resTitle").textContent = t(r.demo ? "resTitleDemo" : "resTitle");
   $("#resSub").innerHTML = esc(t(r.demo ? "resSubDemo" : "resSub", { n: body.length, d: decided, r: c.ready, who: r.who, when: ago(tsMs(r.ts)) }));
-  $("#resBtns").innerHTML = (r.demo ? btn("resEnd", t("demoEnd"), "ghost") + btn("resAgain", t("resAgain"), "ghost", "", "undo")
+  $("#resBtns").innerHTML = (r.demo ? btn("resEnd", t(S.me?.booth ? "gNextOne" : "demoEnd"), "ghost") + btn("resAgain", t("resAgain"), "ghost", "", "undo")
     : btn("resLog", t("resLog"), "ghost", "", "history")) + btn("resBack", t("resBack"), "primary", "", "arrowLeft");
   $("#resEnd") && ($("#resEnd").onclick = endDemo);
   $("#resAgain") && ($("#resAgain").onclick = restartDemo);
