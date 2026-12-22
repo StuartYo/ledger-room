@@ -82,10 +82,13 @@ def table(result: dict, rows: list[dict], names=None) -> list[list]:
         dec = r.get("review_decision") or ""
         ids = r["exceptions"].split()
         note = note_zh(r["notes"]) + (r.get("review_note") or "")
+        by = r.get("reviewed_by") or ""
+        by = "本機使用者" if by == "local" else by          # without accounts everyone is "local" (web/server.py)
+        r = {k: "" if v is None else v for k, v in r.items()}
         out.append([who[r["client_id"]], "這期不報" if dec in ("exclude", "defer") else STATUS[r["status"]], r["invoice_no"], r["date"],
                     r["seller_ubn"], r["net"], r["tax"], r["total"], r["format_code_格式代號"], r["deduction_code_扣抵代號"],
                     r["tax_type_課稅別"], "、".join(RULE.get(x, x) for x in ids), DECISION.get(dec, ""), hide(note),
-                    r["buyer_ubn"], r["date_roc"], hide(r.get("reviewed_by") or ""), r["doc_id"]])
+                    r["buyer_ubn"], r["date_roc"], hide(by), r["doc_id"]])
     return out
 
 

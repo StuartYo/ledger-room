@@ -200,6 +200,8 @@ async function j(url, opt) {
 const post = (url, obj) => j(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
 // what the server says went wrong: Chinese in error, English in error_en where it has both
 const said = (x) => (S.lang === "en" && x?.error_en) || x?.error || "";
+// without accounts everyone is "local" (server.py): the page and the files say it in words
+const userName = (u) => (u === "local" ? t("userLocal") : u || "");
 // a short message at the bottom; with an undo function it carries an Undo button (Z does the same)
 function toast(msg, undo) {
   const el = $("#toast");
@@ -230,8 +232,8 @@ const isAdmin = () => S.me?.role === "admin";
 function showUser() {
   const me = S.me || {};
   const b = $("#userBtn");
-  b.textContent = (me.user || "?").slice(0, 2).toUpperCase();
-  b.title = me.user ? t("roleOf", { u: me.user, r: me.role }) : "";
+  b.textContent = (userName(me.user) || "?").slice(0, 2).toUpperCase();
+  b.title = me.user ? t("roleOf", { u: userName(me.user), r: me.role }) : "";
   b.hidden = !me.user;
   showMask();
 }
@@ -301,7 +303,7 @@ function renderStatusPop() {
 }
 function renderUserPop() {
   const me = S.me || {}, p = $("#userPop");
-  p.innerHTML = `<div class="prow"><div class="ph2"><b>${esc(me.user || "")}</b><span class="muted">${esc(me.role || "")}</span></div></div>` +
+  p.innerHTML = `<div class="prow"><div class="ph2"><b>${esc(userName(me.user))}</b><span class="muted">${esc(me.role || "")}</span></div></div>` +
     (me.local ? "" : `<button class="menuitem" id="logoutBtn">${icon("logOut", 15)}${esc(t("logout"))}</button>`);
   $("#logoutBtn") && ($("#logoutBtn").onclick = logout);
 }
@@ -310,7 +312,7 @@ function renderSettings() {
   p.innerHTML = `<div class="prow"><div class="lbl">${esc(t("langName"))}</div><div class="seg">
       <button data-lang="zh" class="${S.lang === "zh" ? "on" : ""}">中文</button><button data-lang="en" class="${S.lang === "en" ? "on" : ""}">English</button></div></div>
     <div class="prow"><div class="lbl">${esc(t("privacy"))}</div></div>${maskBlock()}
-    <div class="prow"><div class="lbl">${esc(t("account"))}</div><div class="ph2"><b>${esc(me.user || "")}</b><span class="muted">${esc(me.role || "")}</span></div>
+    <div class="prow"><div class="lbl">${esc(t("account"))}</div><div class="ph2"><b>${esc(userName(me.user))}</b><span class="muted">${esc(me.role || "")}</span></div>
       ${me.local || !me.user ? "" : `<button class="btn ghost sm" id="logoutBtn2">${icon("logOut", 14)}${esc(t("logout"))}</button>`}</div>
     <p class="foot">${esc(t("foot"))}</p>`;
   $$("[data-lang]", p).forEach((b) => (b.onclick = () => setLang(b.dataset.lang)));
@@ -781,7 +783,7 @@ function renderOverview() {
   } else {
     const ex = lastExport();
     head = S.jobEnd && !Object.keys(S.review.decisions).length ? t("doneZero") : st.s4 ? t(S.demo ? "demoExportedTitle" : "exportedTitle") : t("allDoneTitle");
-    sub = st.s4 ? t(S.demo ? "demoExportedSub" : "exportedSub", { who: esc(ex.user), when: ago(tsMs(ex.ts)) }) : t("allDoneSub");
+    sub = st.s4 ? t(S.demo ? "demoExportedSub" : "exportedSub", { who: esc(userName(ex.user)), when: ago(tsMs(ex.ts)) }) : t("allDoneSub");
     btns = (S.demo ? "" : recheckB) + (st.s4 && S.result ? btn("resultBtn", t("resOpen"), "ghost", "", "fileText") : "") + expB("primary");
   }
   if (S.jobEnd?.carried) sub += gap() + t("carried", { n: S.jobEnd.carried });
@@ -865,7 +867,7 @@ function renderQueue() {
     const extra = it.exs.length - 1;
     const last = isTodo
       ? `<td class="sug">${esc(sugLabel(it))}</td><td class="keys">${kbd("Enter")}</td>`
-      : `<td class="sug"><b class="dl">${esc(t("d_" + it.dec.decision))}</b><span class="by">${it.dec.pending ? esc(t("saving")) : esc(t("decidedBy", { who: it.dec.user || "", when: ago(tsMs(it.dec.ts)) }))}</span></td>
+      : `<td class="sug"><b class="dl">${esc(t("d_" + it.dec.decision))}</b><span class="by">${it.dec.pending ? esc(t("saving")) : esc(t("decidedBy", { who: userName(it.dec.user), when: ago(tsMs(it.dec.ts)) }))}</span></td>
          <td class="keys"><button class="linkbtn" data-undo="${esc(it.doc_id)}">${esc(t("change"))}</button></td>`;
     return `<tr class="row ${k === S.focus ? "sel" : ""}" data-i="${k}" data-doc="${esc(it.doc_id)}">
       <td class="pad"><i class="sdot ${it.dec ? "d" : it.must ? "" : "w"}" title="${esc(it.must ? t("must") : t("should"))}"></i></td>
@@ -951,7 +953,7 @@ function renderChecks() {
   const lo = S.review.log_ok;
   const log = !S.run ? "" : lo === true ? li(true, "shield", t("chkLogOk"), t("chkLogOkSub"))
     : lo === false ? li(false, "shieldAlert", t("chkLogBad"), t("chkLogBadSub"), "bad") : li(false, "shield", t("chkLogNone"), t("chkLogNoneSub"), "wait");
-  const exp = !S.run ? "" : st.s4 ? li(true, "check", t("chkExpOk", { when: ago(tsMs(ex.ts)) }), t("chkExpOkSub", { who: ex.user || "" }))
+  const exp = !S.run ? "" : st.s4 ? li(true, "check", t("chkExpOk", { when: ago(tsMs(ex.ts)) }), t("chkExpOkSub", { who: userName(ex.user) }))
     : li(false, "download", t("chkExpNo"), t("chkExpNoSub"));
   $("#checks").innerHTML = read + dec + log + exp;
   $("#checks li.no:not(.wait)")?.classList.add("next");
@@ -1146,7 +1148,7 @@ function renderReview() {
     ? `<div class="decided"><span class="dl">${icon("check", 15)}${esc(t("recheckClear"))}</span>${nextId ? `<span class="sp"></span><button class="btn ghost sm" id="goNext">${esc(t("nextDoc"))}${kbd("J")}</button>` : ""}</div>`
     : !it ? "" : it.dec
     ? `<div class="lbl">${esc(t("decideLbl"))}</div><div class="decided"><span class="dl">${icon("check", 15)}${esc(t("decidedAs", { d: t("d_" + it.dec.decision) }))}</span>
-        <span class="muted">${esc(it.dec.pending ? t("saving") : t("decidedBy", { who: it.dec.user || "", when: ago(tsMs(it.dec.ts)) }))}</span><span class="sp"></span>
+        <span class="muted">${esc(it.dec.pending ? t("saving") : t("decidedBy", { who: userName(it.dec.user), when: ago(tsMs(it.dec.ts)) }))}</span><span class="sp"></span>
         <button class="btn ghost sm" id="undoOne">${icon("undo", 14)}<span>${esc(t("change"))}</span>${kbd("U")}</button></div>`
     : `<div class="lbl"><span>${esc(t(it.paper && !d.platform ? "decidePaper" : "decideLbl"))}</span>${enterDoes() ? `<span class="muted acc">${kbd("Enter")}${esc(enterDoes())}</span>` : ""}</div>
        <div class="dgrid">${DECISIONS.map((x, n) => `<button class="dbtn ${it.suggest === x ? "sugg" : ""}" data-d="${x}" title="${esc(t("d_" + x + "_tip"))}"><kbd>${n + 1}</kbd>
@@ -1168,7 +1170,7 @@ function renderReview() {
     // a value the agent proposed and code verified: changed (first reading struck through) or confirmed as read
     const acc = !c && aok && A.checks?.[x]?.accepted ? A.checks[x] : null;
     const ac = acc && String(acc.old ?? "") !== String(acc.value ?? "") ? acc : null;
-    const flag = c ? `<span class="ptag" title="${esc(t("fCorrectedTip", { who: c.user || "", old: fmtVal(x, c.old) }))}">${icon("userCheck", 12)}${esc(t("fCorrected"))}</span>`
+    const flag = c ? `<span class="ptag" title="${esc(t("fCorrectedTip", { who: userName(c.user), old: fmtVal(x, c.old) }))}">${icon("userCheck", 12)}${esc(t("fCorrected"))}</span>`
       : acc ? `<span class="ptag ag" title="${esc(t(ac ? "fAgentTip" : "fAgentTipSame", { old: fmtVal(x, acc.old), v: fmtVal(x, acc.value), ev: (acc.evidence || []).map((e) => t("agEvS_" + e)).join(S.lang === "zh" ? "、" : ", ") }))}">${icon("bot", 12)}${esc(t("fAgent"))}</span>`
       : need.includes(x) && !has ? `<span class="flag"><i></i>${esc(t("fNeed"))}</span>` : askMark(x);
     // read once, but not what this voucher was held for: said in the tooltip only
@@ -1314,7 +1316,7 @@ function renderAgentBox(d) {
     return `<li class="${c.accepted ? "ok" : "no"}">${icon(c.accepted ? "check" : "x", 14)}<span class="k">${esc(t("f_" + k))}</span><span class="v mono">${esc(val)}</span><span class="w">${esc(why)}</span></li>`;
   }).join("") || `<li class="no">${icon("x", 14)}<span class="w">${esc(t("agNoProposal"))}</span></li>`;
   const still = (A.still_held_for || []).filter((x) => x !== "after-other-fixes");
-  const res = st === "verified" ? t("agResVerified") : st === "overridden" ? t("agResOverridden", { who: ov.user || "" })
+  const res = st === "verified" ? t("agResVerified") : st === "overridden" ? t("agResOverridden", { who: userName(ov.user) })
     : st === "error" ? t("agResError") : t("agResHeld") + (still.length ? ` (${still.map((x) => ruleVerdict(String(x).split(":")[0])).join(sep)})` : "");
   const meta = [A.model, A.seconds != null ? t("agSecs", { s: Math.round(A.seconds * 10) / 10 }) : "", t("agSteps", { n: (A.steps || []).length }),
     A.replayed ? t("agReplayed") : "", A.verify_version ? t("agRule", { v: A.verify_version }) : ""].filter(Boolean).join(S.lang === "zh" ? "・" : " · ");
@@ -1704,7 +1706,7 @@ async function renderOplog() {
   $("#opHead").innerHTML = verifyBox(L);
   $("#opTable").innerHTML = `<thead><tr><th>${t("lt_seq")}</th><th>${t("lt_time")}</th><th>${t("lt_event")}</th><th>${t("lt_user")}</th><th>${t("lt_detail")}</th><th>${t("lt_hash")}</th></tr></thead><tbody>` +
     L.entries.slice().reverse().slice(0, 200).map((e) => `<tr><td class="num">${e.seq}</td><td title="${esc(e.ts || "")}">${esc(ago(tsMs(e.ts)))}</td>
-      <td title="${esc(e.event)}">${esc(evName(e.event))}</td><td>${esc(e.user || "")}</td><td class="mono">${esc([e.decision ? (e.decision === "undo" ? t("taken") : t("d_" + e.decision)) : "",
+      <td title="${esc(e.event)}">${esc(evName(e.event))}</td><td>${esc(userName(e.user))}</td><td class="mono">${esc([e.decision ? (e.decision === "undo" ? t("taken") : t("d_" + e.decision)) : "",
         e.event === "correct" ? `${t("f_" + e.field)} ${fmtVal(e.field, e.old)} → ${fmtVal(e.field, e.new)}` : "",
         e.event === "agent_override" ? t("agOver_" + e.action) : "", e.doc_id, e.run_id || e.inbox || e.host || e.path].filter(Boolean).join(" · "))}</td>
       <td class="h mono" title="${esc(e.hash || "")}">${esc((e.hash || "").slice(0, 10))}</td></tr>`).join("") + "</tbody>";
@@ -1850,7 +1852,7 @@ async function confirmExport() {
   const html = `<table class="counts">${countRows(c)}</table>
     ${p ? `<p class="lockline">${icon("lock", 14)}${esc(t("expLocked", { n: p }))}</p>` : `<p class="muted">${t(S.demo ? "expNoteDemo" : "expNote")}</p>`}
     ${demoOffer}
-    ${ex && !S.demo ? `<p class="warnline">${esc(t("expAgain", { who: ex.user, when: ago(tsMs(ex.ts)) }))}</p>` : ""}
+    ${ex && !S.demo ? `<p class="warnline">${esc(t("expAgain", { who: userName(ex.user), when: ago(tsMs(ex.ts)) }))}</p>` : ""}
     ${pick ? `<p class="muted"><button type="button" class="linkbtn" id="expCsv">${esc(t("expCsv"))}</button> ${esc(t("expCsvWhy"))}</p>` : ""}
     ${S.demo ? "" : `<p><a class="dl2" href="api/export-summary?run=${encodeURIComponent(S.runId)}">${icon("download", 14)}${t("expSummary")}</a></p>`}`;
   let kind = "xlsx";
@@ -1877,7 +1879,7 @@ async function realExport(kind) {
   showResult({ demo: false, run, counts: exportCounts(), media: r.csv,
     files: [{ ...r.xlsx, note: "resXlsxNote" }, { ...r.csv, note: "resMediaNote" },
       { name: `ledger_room_${run}_401_summary.csv`, href: `api/export-summary?run=${encodeURIComponent(run)}`, note: "resSummaryNote" }],
-    who: ex?.user || S.me?.user || "", ts: ex?.ts || new Date().toISOString() });
+    who: userName(ex?.user || S.me?.user), ts: ex?.ts || new Date().toISOString() });
 }
 
 // ---------- demo mode: synthetic sample inboxes only; decisions stay in this tab, nothing goes on record ----------

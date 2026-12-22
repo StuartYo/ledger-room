@@ -279,3 +279,14 @@ def test_front_end_uses_relative_urls_so_it_works_under_a_proxy_path():
         t = (root / f).read_text(encoding="utf-8")
         for bad in ('"/api/', "`/api/", '"/img/', "`/img/", '"/static/', '"/out/', "`/out/"):
             assert bad not in t, (f, bad)
+
+
+def test_a_page_closed_while_a_photo_loads_prints_no_traceback(capsys):
+    """The person sees the black window: a browser that hangs up is not an error, anything else still is."""
+    srv = object.__new__(server.Server)
+    for err, said in ((ConnectionAbortedError(10053, "x"), False), (ConnectionResetError(), False), (BrokenPipeError(), False), (KeyError("k"), True)):
+        try:
+            raise err
+        except type(err):
+            srv.handle_error(None, ("127.0.0.1", 1))
+        assert bool(capsys.readouterr().err) is said

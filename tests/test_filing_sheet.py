@@ -93,3 +93,11 @@ def test_the_file_is_named_after_the_company_and_laid_out_to_be_read(web):  # no
     assert x["賣方統一編號"] == ("text", "04595257") and x["稅額"] == ("number", 50) and x["扣抵代號"] == ("text", "1")
     code, _, h = req(port, "GET", f"/api/export?run={run}&format=xlsx")
     assert code == 200 and "filename*=UTF-8''%E7%94%B3%E5%A0%B1%E6%AA%94_" in h.getheader("Content-Disposition")
+
+
+def test_a_receipt_without_a_format_code_and_an_empty_voucher_can_be_written():
+    for d in (doc(doc_type="receipt", tax=None, buyer_ubn=None), doc(**dict.fromkeys(doc()["fields"]))):
+        res = result(d)
+        table = filing_sheet.table(res, export.rows(res, {}))
+        assert None not in table[1] and len(table[1]) == len(filing_sheet.COLUMNS)
+        assert cells(filing_sheet.xlsx(res, export.rows(res, {})))[1]

@@ -1411,6 +1411,11 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 64                 # the default 5 dropped a thumbnail now and then when a page asks for many
     allow_reuse_address = os.name != "nt"   # on Windows it lets a second copy listen on the same port, unnoticed
 
+    def handle_error(self, request, client_address):
+        """A page that was closed or went on before its photo had arrived is no error: no traceback in the black window."""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
     def finish_request(self, request, client_address):
         if self.ssl_ctx is None:
             return super().finish_request(request, client_address)
