@@ -132,6 +132,17 @@ kbd + kbd { margin-left: 3px; }
 .titlerow p { color: var(--muted); margin-top: 4px; font-size: 14px; }
 .titlerow p b { color: var(--text); font-weight: 600; }
 .errraw pre { max-height: 96px; margin-top: 4px; padding: 8px 12px; overflow: auto; white-space: pre-wrap; background: var(--raised); border-radius: var(--r-ctl); color: var(--text-2); }
+/* above the strip: files nobody can read, a setting to fix, the model; what is wrong first, then what to do */
+.notes { flex: none; display: flex; flex-direction: column; gap: 8px; }
+.notes:empty { display: none; }
+.note { padding: 8px var(--pad); font-size: var(--fs-meta); color: var(--text-2); }
+.note .nh { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.note .nh > .ic { color: var(--amber); }
+.note b { color: var(--text); font-weight: 600; }
+.note .nh b { font-size: var(--fs-body); }
+.note ul { list-style: none; max-height: 36vh; overflow: auto; }
+.note li { padding: 6px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.note .unread li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 7fr); gap: 2px 24px; }
 .period { flex: none; padding: 18px var(--pad) 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 32px; align-items: center; }
 .strip { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .cells { display: grid; gap: 3px; height: 28px; }
@@ -581,6 +592,7 @@ dialog::backdrop { background: rgba(15, 20, 30, .32); }
   .search { width: 100%; order: 9; margin-bottom: 8px; }
   .canvas { padding: 16px; }
   .titlerow { flex-direction: column; align-items: flex-start; }
+  .note .unread li { grid-template-columns: 1fr; }
   .btns { flex-wrap: wrap; }
   .keybar { display: none; }
   .confirmbox, .loginbox { width: 100%; }

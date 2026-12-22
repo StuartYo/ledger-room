@@ -91,6 +91,7 @@ const ICONS = {
   scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>',
   receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M14 8H8"/><path d="M16 12H8"/><path d="M13 16H8"/>',
   wifiOff: '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   play: '<path d="M6 3l14 9-14 9V3z"/>', refresh: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
 };
@@ -159,6 +160,14 @@ const um = () => (S.unmasked && S.unmasked === S.runId ? "&unmask=1" : "");
 const nt = (n) => (n == null || n === "" || isNaN(+n) ? "—" : "NT$" + Number(n).toLocaleString("en-US"));
 const shortName = (n) => String(n || "").replace(/(股份)?有限公司$/, "");
 
+// the address of a picture: a file name can hold # % ?, so each part of the path is encoded on its own
+const picUrl = (base, path) => `${base}/${String(path).split("/").map(encodeURIComponent).join("/")}`;
+// a voucher's file as the page names it; intake.py gives each page of a PDF or TIF a name of its own
+function fileName(id) {
+  const d = S.inbox.docs.find((x) => x.doc_id === id);
+  return d?.pages ? `${id.replace(/ 第\d+頁$/, "")}${S.lang === "zh" ? "・" : " · "}${t("pageOf", { p: d.page, n: d.pages })}` : id;
+}
+
 // ---------- network: retries, offline bar, sign-in ----------
 function setOffline(on) {
   if (S.offline === on) return;
@@ -177,6 +186,8 @@ async function j(url, opt) {
   return r.json();
 }
 const post = (url, obj) => j(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
+// what the server says went wrong: Chinese in error, English in error_en where it has both
+const said = (x) => (S.lang === "en" && x?.error_en) || x?.error || "";
 // a short message at the bottom; with an undo function it carries an Undo button (Z does the same)
 function toast(msg, undo) {
   const el = $("#toast");
@@ -367,6 +378,7 @@ async function loadInbox(set) {
   S.demo = false; S.demoRun = null; S.result = null;
   if (S.screen === "result") S.screen = S.page;
   S.set = set; S.client = "ALL"; S.run = null; S.runId = null; S.jobEnd = null; S.focus = 0; S.collapsed.clear(); S.last = null;
+  S.unreadOpen = null; S.unreadAll = false;
   S.review = { decisions: {}, exports: [], status: {}, blocking: [] };
   if (S.screen === "review") { S.screen = S.page; S.view = null; }
   S.inbox = await j(`api/inbox?set=${encodeURIComponent(set)}`);
@@ -630,13 +642,42 @@ function runByText() {
 function btn(id, label, cls = "", extra = "", ic = "", k = "") {
   return `<button class="btn ${cls}" id="${id}" ${extra}>${ic ? icon(ic, 15) : ""}<span>${label}</span>${k ? kbd(k) : ""}</button>`;
 }
-const adminOnly = () => (isAdmin() ? "" : `disabled title="${esc(t("onlyAdmin"))}"`);
+// why no check can start here now, as the button's attributes; empty when one can
+function noRun() {
+  const why = !isAdmin() ? "onlyAdmin" : S.inbox.problems?.length ? "boxBadTitle" : "";
+  return why ? `disabled title="${esc(t(why))}"` : "";
+}
+
+// above the strip: what keeps a voucher out of the check, and what to do about it
+function renderNotes() {
+  const el = $("#ovNotes"), bad = S.inbox.problems || [], list = S.inbox.unread || [];
+  const note = (head, more, body) => `<div class="card note"><div class="nh">${icon("alert")}<b>${esc(head)}</b><span class="sp"></span>${more}</div>${body}</div>`;
+  let html = bad.length ? note(t("boxBadTitle"), "", `<ul>${bad.map((p) => `<li>${esc(S.lang === "en" ? p.en : p.zh)}</li>`).join("")}</ul><p>${esc(t("boxBadSub"))}</p>`) : "";
+  // open until the check has run; after it, the files it holds are in the queue and one line is enough
+  const open = S.unreadOpen ?? (!S.run || newDocs() > 0), shown = !open ? [] : S.unreadAll ? list : list.slice(0, 5), rest = list.length - shown.length;
+  if (list.length) {
+    html += note(t("unreadTitle", { n: list.length }), folderBtn("openFolder2", "sm") + (S.run ? `<button class="linkbtn" id="unreadOpen" aria-expanded="${open}">${esc(t(open ? "unreadHide" : "unreadShow"))}</button>` : ""),
+      open ? `<ul class="unread">${shown.map((u) => `<li><span class="mono">${esc(u.file)}</span><span><b>${esc(t("unreadWhy_" + u.reason))}</b>${S.lang === "zh" ? "。" : ". "}${esc(t("unreadFix_" + u.reason))} <span class="muted">${esc(t(u.doc_id ? "unreadHeld" : "unreadLost"))}</span></span></li>`).join("")}</ul>
+        ${rest ? `<button class="linkbtn" id="unreadAll">${esc(t("unreadMore", { n: rest }))}</button>` : ""}` : "");
+  }
+  el.innerHTML = html;
+  $("#unreadOpen") && ($("#unreadOpen").onclick = () => { S.unreadOpen = !open; renderNotes(); });
+  $("#unreadAll") && ($("#unreadAll").onclick = () => { S.unreadAll = true; renderNotes(); });
+  wireFolder("#openFolder2");
+}
+// the inbox's folder in the file explorer: only for the person sitting at this computer (server.can_open_folder)
+const folderBtn = (id, cls = "") => (S.me?.open_folder ? btn(id, t("openFolder"), "ghost " + cls, "", "folder") : "");
+function wireFolder(id) {
+  const b = $(id);
+  if (b) b.onclick = async () => { try { await post("api/open-folder", { set: S.set }); toast(t("openFolderDone")); } catch (e) { toast(said(e.body) || e.message); } };
+}
 
 // overview: a one-line title, one line under it, the buttons, then the period strip (or the progress of a check).
 // While a voucher waits, "Start deciding" is the only filled button.
 function renderOverview() {
   const st = stepState();
   let head = "", sub = "", btns = "";
+  renderNotes();
   if (S.job) {
     // after the reading, the agent takes the held vouchers: its own counter and bar, not "50 of 50" standing still
     const j0 = S.job, ag = j0.status === "agent", gi = ag ? j0.agent_i || 0 : j0.i, gn = ag ? j0.agent_n || 0 : j0.n;
@@ -652,17 +693,19 @@ function renderOverview() {
     $("#ovSub").textContent = t("progLeave");
     $("#ovBtns").innerHTML = "";
     $("#periodCard").hidden = false;     // a period's first check has no strip yet, and the card starts hidden
-    $("#periodCard").innerHTML = `<div class="progress">${d ? `<img src="img/${esc(d.image)}" alt="">` : `<div class="thumbph">${icon("scan", 20)}</div>`}
+    $("#periodCard").innerHTML = `<div class="progress">${d ? `<img src="${esc(picUrl("img", d.image))}" alt="">` : `<div class="thumbph">${icon("scan", 20)}</div>`}
       <div class="grow"><div class="prog-main">${esc(main)}</div><div class="muted">${esc(idle ? t("keepWindow") : bits.join(" · "))}</div>
       <div class="pbar${idle ? " idle" : ""}"><span${idle ? "" : ` style="width:${gn ? (100 * gi) / gn : 2}%"`}></span></div></div></div>`;
     return;
   }
   const intr = S.interrupted[0];
-  const runB = (label, cls = "primary") => btn("runBtn", label, cls, adminOnly(), "play");
-  const recheckB = btn("runBtn", t("recheck"), "ghost", adminOnly(), "refresh");
+  const runB = (label, cls = "primary") => btn("runBtn", label, cls, noRun(), "play");
+  const recheckB = btn("runBtn", t("recheck"), "ghost", noRun(), "refresh");
   const expB = (cls, ic = "download") => btn("exportBtn", t("exportBtn"), cls, "", ic);
-  const goOn = () => btn("resumeBtn", t("resume", { k: intr.n_done + 1 }), "primary", adminOnly(), "play") + btn("runBtn", t("restart"), "ghost", adminOnly());
-  if (!st.s1) { head = t("emptyTitle"); sub = t("emptyInbox", { set: esc(S.set) }); }
+  const goOn = () => btn("resumeBtn", t("resume", { k: intr.n_done + 1 }), "primary", noRun(), "play") + btn("runBtn", t("restart"), "ghost", noRun());
+  if (S.inbox.problems?.length && !S.run) { head = t("noRunTitle"); btns = runB(t("runBtn")); }
+  else if (!st.s1 && S.inbox.unread?.length) { head = t("noneReadTitle"); sub = t("noneReadSub"); }
+  else if (!st.s1) { head = t("emptyTitle"); sub = t("emptyInbox", { set: esc(S.set) }); btns = folderBtn("openFolder"); }
   else if (S.jobEnd?.status === "error") {
     head = t("errTitle");
     sub = t("err_" + runErrKind(S.jobEnd)) + (intr ? gap() + t("errKept", { d: intr.n_done }) : "")
@@ -688,6 +731,7 @@ function renderOverview() {
   $("#ovBtns").innerHTML = btns;
   $("#runBtn") && ($("#runBtn").onclick = () => confirmRun());
   $("#resumeBtn") && ($("#resumeBtn").onclick = () => startRun({ resume: intr.run_id }));
+  wireFolder("#openFolder");
   $("#reviewBtn") && ($("#reviewBtn").onclick = startDeciding);
   $("#exportBtn") && ($("#exportBtn").onclick = () => confirmExport());
   $("#resultBtn") && ($("#resultBtn").onclick = () => { S.screen = "result"; renderAll(); });
@@ -835,11 +879,11 @@ function fadeClients() {
 function renderChecks() {
   const st = stepState(), ex = lastExport();
   const li = (ok, ic, a, b, cls = "") => `<li class="${ok ? "ok" : "no"} ${cls}"><span class="ci">${icon(ic, 17)}</span><span><b>${esc(a)}</b>${b ? `<small>${esc(b)}</small>` : ""}</span></li>`;
-  const sk = S.inbox.skipped?.length;
+  const sk = S.inbox.unread?.length;
   const read = st.running ? (S.job.status === "agent"
       ? li(false, "clock", t("chkAgent", { i: Math.min((S.job.agent_i || 0) + 1, S.job.agent_n || 0), n: S.job.agent_n || 0 }), t("chkReadSub"))
       : li(false, "clock", t("chkRun", { i: S.job.i || 0, n: S.job.n || st.n }), t("chkReadSub")))
-    : !st.s1 ? li(false, "clock", t("emptyTitle"), "")
+    : !st.s1 ? li(false, "clock", t(sk ? "noneReadTitle" : "emptyTitle"), "")
     : !S.run ? li(false, "clock", t("chkNone"), t("chkReadSub"))
     : newDocs() ? li(false, "clock", t("chkNew"), t("chkReadSub"))
     : li(true, "check", t("chkReadOk"), sk ? t("chkReadSkip", { n: sk }) : "", sk ? "note" : "");
@@ -890,9 +934,9 @@ function renderDocs() {
     const label = it?.dec ? t("d_" + it.dec.decision) : ok ? t("agentShort") : st ? t("st_" + st) : "";
     const ex = it ? says(it.primary).v + (it.exs.length > 1 ? ` +${it.exs.length - 1}` : "") : ok ? agentChanges(dd.agent) : S.run ? t("noEx") : "";
     return `<button class="doc" data-open="${esc(d.doc_id)}">
-      <span class="thumb"><img src="img/${esc(d.image)}" alt="" loading="lazy"></span>
+      <span class="thumb"><img src="${esc(picUrl("img", d.image))}" alt="" loading="lazy"></span>
       <span class="dn"><i class="sdot ${!it ? (ok ? "a" : "n") : it.dec ? "d" : it.must ? "" : "w"}"></i>${esc(shortName(clientName(d.client_id)))}<span class="cid">${esc(d.client_id)}</span></span>
-      <span class="ds">${label ? `<b>${esc(label)}</b> · ` : ""}${esc(ex)}</span><span class="fn mono">${esc(d.doc_id)}</span></button>`;
+      <span class="ds">${label ? `<b>${esc(label)}</b> · ` : ""}${esc(ex)}</span><span class="fn mono">${esc(fileName(d.doc_id))}</span></button>`;
   }).join("") : `<p class="empty">${esc(S.q ? t("noMatch", { q: S.q }) : t("emptyTitle"))}</p>`;
   $$("#docGrid .doc").forEach((el) => (el.onclick = () => openDoc(el.dataset.open, null)));
 }
@@ -981,7 +1025,7 @@ function renderReview() {
   $("#viewPrev").disabled = k <= 0; $("#viewNext").disabled = k < 0 || k >= v.ids.length - 1;
   const sep = S.lang === "zh" ? "・" : " · ";
   $("#viewMeta").textContent = d.platform ? t("einvTitle") : [DOC_TYPE[S.lang]?.[f.doc_type] || f.doc_type, f.invoice_no, f.date, f.total != null ? `${t("f_total")} ${nt(f.total)}` : ""].filter(Boolean).join(sep);
-  $("#viewFile").textContent = d.platform ? "" : docId;
+  $("#viewFile").textContent = d.platform ? "" : fileName(docId);
 
   // why it was held: a one-line verdict per reason; reason, law, evidence and what to check fold out
   const held = heldFields(exs), asked = it && !it.dec ? askFields(exs) : new Set();
@@ -993,9 +1037,9 @@ function renderReview() {
     const cites = (e.citations || []).filter((c) => c.url || S.lang !== "zh" || /[一-鿿]/.test(c.label)).map((c) => c.url
       ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${icon("link", 13)}${esc(citeLabel(c))}</a>`
       : `<span>${esc(citeLabel(c))}</span>`).join("");
-    const evs = (e.evidence || []).map((x) => `<div class="evrow">${x.crop ? `<img src="out/${esc(x.crop)}" alt="">` : ""}<span class="k">${esc(t("f_" + x.field))}</span><span class="v">${esc(showVal(x.field, x.value))}</span>${askMark(x.field)}</div>`).join("");
+    const evs = (e.evidence || []).map((x) => `<div class="evrow">${x.crop ? `<img src="${esc(picUrl("out", x.crop))}" alt="">` : ""}<span class="k">${esc(t("f_" + x.field))}</span><span class="v">${esc(showVal(x.field, x.value))}</span>${askMark(x.field)}</div>`).join("");
     const rel = e.related_docs?.length ? `<div class="rel"><span class="k">${esc(t("sameVoucher"))}</span>${e.related_docs.map((r) => {
-      const rd = docById(r); return `<button class="relbtn" data-open="${esc(r)}">${rd ? `<img src="img/${esc(rd.image)}" alt="">` : ""}<span class="mono">${esc(r)}</span></button>`;
+      const rd = docById(r); return `<button class="relbtn" data-open="${esc(r)}">${rd ? `<img src="${esc(picUrl("img", rd.image))}" alt="">` : ""}<span class="mono">${esc(fileName(r))}</span></button>`;
     }).join("")}</div>` : "";
     const st = R.line || stake(e, it || {}), pair = unsureDup(e);       // a possible duplicate: the other photo is one click away
     const dl = `<dl><dt>${esc(t("dWhy"))}</dt><dd>${S.lang === "zh" && R.why ? esc(R.why) : `<b>${esc(e.title)}</b><br>${esc(e.message)}`}</dd>
@@ -1100,7 +1144,7 @@ function renderReview() {
   $("#viewNoImg").hidden = !d.platform;
   $("#viewNoImg").innerHTML = d.platform ? `${icon("receipt", 28)}<b>${esc(t("einvTitle"))}</b><p>${esc(t("einvNoPhoto"))}</p>` : "";
   $("#zOrig").hidden = !!d.platform;
-  if (!d.platform) $("#zOrig").href = `img/${d.image}`;
+  if (!d.platform) $("#zOrig").href = picUrl("img", d.image);
   showPhoto();
 }
 // ---- the photo of the voucher on screen: one <img> per file, put in as a whole, so the photo beside the fields is
@@ -1112,7 +1156,7 @@ function photo(image) {
     im = new Image();
     im.id = "viewImg"; im.decoding = "sync";
     im.onload = im.onerror = () => { if ($("#viewImg") === im && S.view) showPhoto(); };
-    im.src = `img/${image}`;
+    im.src = picUrl("img", image);
     photos.set(image, im);
   }
   return im;
