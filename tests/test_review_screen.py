@@ -266,3 +266,15 @@ def test_english_after_the_number_one():
     assert r[:3] == ["1 needs your decision", "21 need your decision", "Decide 1 voucher"]
     assert r[3].startswith("1 still needs your decision.")
     assert r[4].startswith("This reads <b>1</b> voucher (1 client).")
+
+
+def test_an_amount_that_was_not_read_is_not_taken_for_zero():
+    r = run(r"""
+      const bad = [{ rule_id: "AMOUNT_MISMATCH", evidence_fields: ["net", "tax"] }];
+      start([["a", bad, { net: null, tax: null, total: 3622 }], ["b", bad, { net: 1000, tax: null, total: 1050 }], ["c", bad, { net: 1000, tax: 80, total: null }]]);
+      const says = (id) => page("says")({ ...S.run.exceptions.find((e) => e.doc_id === id) });
+      const out = { a: [says("a").v, says("a").line], b: says("b").line, c: says("c").line };
+      page("openDoc")("b", "todo"); load(); key("Enter");
+      return { ...out, opens: S.editing?.field };""")
+    assert r == {"a": ["有金額沒讀到", "銷售額和稅額沒讀到，照紙本填上。"], "b": "稅額沒讀到，照紙本填上。",
+                 "c": "稅額 80 不是銷售額 1,000 的 5%。", "opens": "tax"}

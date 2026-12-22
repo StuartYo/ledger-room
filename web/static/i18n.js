@@ -98,7 +98,7 @@ const I18N = {
     einvNoPhoto: "這一筆是從財政部平台下載的電子發票資料，沒有照片。需要時到平台查明細。", einvFields: "平台下載的資料，不用讀。",
     sameVoucher: "可能是同一張",
     // filing amounts that do not add up: asked once more before they go into the tax file
-    amTitle: "金額對不起來", amSum: "銷售額 {n} 加稅額 {x} 是 {s}，不是總計 {t}。", amFive: "稅額 {x} 不是銷售額 {n} 的 5%。",
+    amMissing: "{f}沒讀到，照紙本填上。", amSum: "銷售額 {n} 加稅額 {x} 是 {s}，不是總計 {t}。", amFive: "稅額 {x} 不是銷售額 {n} 的 5%。",
     amAsk: "確定照這個數字報稅？", amBack: "回去改", amGo: "照這個數字報",
 
     // fields
@@ -319,7 +319,7 @@ const I18N = {
     einvTitle: "E-invoice · from the Ministry of Finance platform",
     einvNoPhoto: "This line was downloaded from the Ministry of Finance e-invoice platform, so there is no photo. Look it up on the platform if you need the details.", einvFields: "Platform data: nothing to read.",
     sameVoucher: "May be the same voucher",
-    amTitle: "The amounts don't add up", amSum: "Net {n} plus tax {x} is {s}, not the total {t}.", amFive: "Tax {x} is not 5% of net {n}.",
+    amMissing: "Not read: {f}. Fill it in from the paper.", amSum: "Net {n} plus tax {x} is {s}, not the total {t}.", amFive: "Tax {x} is not 5% of net {n}.",
     amAsk: "File these numbers anyway?", amBack: "Go back and correct", amGo: "File these numbers",
 
     f_doc_type: "Type", f_invoice_no: "Invoice no.", f_date: "Date", f_invoice_period: "Invoice months", f_seller_name: "Seller",
@@ -529,7 +529,7 @@ const money = (n) => Number(n).toLocaleString("en-US");
 
 // net, tax and total that do not add up, in words; null when they do
 function amountSays(f, tr) {
-  if (Math.abs(f.net + f.tax - f.total) > 1) return tr("amSum", { n: money(f.net), x: money(f.tax), s: money(f.net + f.tax), t: money(f.total) });
+  if (f.total != null && Math.abs(f.net + f.tax - f.total) > 1) return tr("amSum", { n: money(f.net), x: money(f.tax), s: money(f.net + f.tax), t: money(f.total) });
   return Math.abs(f.tax - f.net * 0.05) > 1 ? tr("amFive", { x: money(f.tax), n: money(f.net) }) : null;
 }
 // a duplicate found without a shared invoice number: perhaps the same voucher, perhaps two purchases (rules.py: warning)
@@ -540,7 +540,13 @@ function ruleSays(e, f, lang, tr) {
   const R = RULES_TEXT[e.rule_id]?.[lang] || RULES_TEXT[e.rule_id]?.en || { v: e.rule_id };
   const p = e.params || {}, zh = lang === "zh", kind = KIND_OF[lang][p.category];
   const say = (v, line, check) => ({ ...R, v: v || R.v, line, check: check || R.check });
-  if (e.rule_id === "AMOUNT_MISMATCH") return say(null, amountSays(f, tr));
+  if (e.rule_id === "AMOUNT_MISMATCH") {
+    // an amount nobody read is not zero: say which one is missing instead of adding it up
+    const gone = ["net", "tax"].filter((k) => f[k] == null).map((k) => tr("f_" + k));
+    if (!gone.length) return say(null, amountSays(f, tr));
+    return { ...say(zh ? "有金額沒讀到" : "An amount was not read", tr("amMissing", { f: gone.join(zh ? "和" : ", ") }), zh ? "照紙本把沒讀到的金額填上。" : "Fill in the missing amount from the paper."),
+      why: zh ? "少了銷售額或稅額，就不知道可以扣多少稅。" : R.why };
+  }
   if (e.rule_id === "OVER_LIMIT" && p.limit != null && f.total != null) {
     return say(null, zh ? `${kind || "這張"} ${money(f.total)} 元，超過這家客戶設定的上限 ${money(p.limit)} 元。`
       : `${kind || "This voucher"}: NT$${money(f.total)}, over this client's limit of NT$${money(p.limit)}.`);

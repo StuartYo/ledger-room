@@ -51,7 +51,10 @@ function showVal(f, v) {
 // the fields this voucher asks a person to compare with the paper: read once, or named by a reason that needs the photo
 const askFields = (exs) => new Set([...heldFields(exs), ...exs.filter((e) => needsPaper(e) && !unsureDup(e)).flatMap((e) => e.evidence_fields || [])]);
 // the one Enter opens on a voucher without a suggestion
-const fixField = (d, exs) => (d?.fields && !d.platform ? [...askFields(exs)].find((f) => EDITABLE.includes(f)) : null);
+const fixField = (d, exs) => {
+  const can = d?.fields && !d.platform ? [...askFields(exs)].filter((f) => EDITABLE.includes(f)) : [];
+  return can.find((f) => d.fields[f] == null) || can[0];   // one that was not read comes first
+};
 
 // ---------- icons (Lucide, ISC licence; paths copied) ----------
 const ICONS = {
@@ -1424,7 +1427,7 @@ async function decideInViewer(dec) {
   if (!it || it.dec || !photoReady()) return;
   // amounts that do not add up go into the tax file only after one more question; the safe answer has the focus
   const off = ["confirm", "nondeductible"].includes(dec) && it.exs.find((e) => e.rule_id === "AMOUNT_MISMATCH");
-  if (off && !(await ask(t("amTitle"), `<p>${esc(says(off).line)}</p><p>${esc(t("amAsk"))}</p>`, t("amGo"), () => $("#cfCancel").focus(), t("amBack")))) {
+  if (off && !(await ask(says(off).v, `<p>${esc(says(off).line)}</p><p>${esc(t("amAsk"))}</p>`, t("amGo"), () => $("#cfCancel").focus(), t("amBack")))) {
     startEdit(fixField(viewDoc().d, it.exs));
     return;
   }
