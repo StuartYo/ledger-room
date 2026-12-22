@@ -104,8 +104,9 @@ def test_a_setting_broken_after_a_check_does_not_hide_the_check():
       start([["a", ["OVER_LIMIT"], {}]]);
       Object.assign(S.inbox, { docs: [], clients: [], unread: [{ file: "a.zip", reason: "type" }], problems: [{ file: "f", zh: "少了逗號", en: "a comma is missing" }] });
       page("renderAll()");
-      return { title: title(), run: button("#ovBtns", "runBtn"), review: !!button("#ovBtns", "reviewBtn"), checks: text("#checks"), notes: text("#ovNotes") };""")
-    assert "建議看一下" in r["title"] or "要你決定" in r["title"]
+      return { title: title(), run: button("#ovBtns", "runBtn"), review: !!button("#ovBtns", "reviewBtn"), checks: text("#checks"), notes: text("#ovNotes"), clients: text("#clients"), all: (page("go")("documents"), text("#docGrid") + text("#docsSub")) };""")
+    assert r["all"] == "這個收件匣的設定要先修正"
+    assert "/ 1" in r["clients"] and ("建議看一下" in r["title"] or "要你決定" in r["title"])
     assert "disabled" in r["run"] and r["review"] and "少了逗號" in r["notes"] and "還沒有讀得到的單據" not in r["checks"]
 
 

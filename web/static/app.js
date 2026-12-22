@@ -895,11 +895,12 @@ function setGroup(on) { S.group = on; store.set("group", on); S.collapsed.clear(
 function renderClients() {
   const must = {}, docsBy = {};
   pendingMust().forEach((it) => (must[it.client_id] = (must[it.client_id] || 0) + 1));
-  S.inbox.docs.forEach((d) => (docsBy[d.client_id] = (docsBy[d.client_id] || 0) + 1));
+  const docs = S.inbox.problems?.length ? S.run?.docs || [] : S.inbox.docs;      // while the settings are broken the server lists no vouchers
+  docs.forEach((d) => (docsBy[d.client_id] = (docsBy[d.client_id] || 0) + 1));
   const item = (id, name, n, of) => `<li><button data-id="${esc(id)}" class="${S.client === id ? "on" : ""}" aria-pressed="${S.client === id}" title="${S.run ? esc(t("clientLeft", { n, of })) : ""}">
       <span class="nm">${esc(name)}</span><span class="ct">${S.run ? `<b class="${n ? "hot" : ""}">${n}</b> / ` : ""}${of}</span>
       ${id === "ALL" ? "" : `<span class="cbar"><i style="width:${of ? Math.min(100, (n / of) * 100) : 0}%"></i></span>`}</button></li>`;
-  $("#clients").innerHTML = item("ALL", t("allClients"), pendingMust().length, S.inbox.docs.length) +
+  $("#clients").innerHTML = item("ALL", t("allClients"), pendingMust().length, docs.length) +
     S.inbox.clients.map((c) => item(c.id, shortName(c.name), must[c.id] || 0, docsBy[c.id] || 0)).join("");
   $$("#clients button").forEach((b) => (b.onclick = (e) => {
     S.client = b.dataset.id; S.focus = 0; renderAll();
@@ -968,7 +969,7 @@ function renderDocs() {
   const docs = S.inbox.docs.filter((d) => (S.client === "ALL" || d.client_id === S.client) &&
     (!S.q || [clientName(d.client_id), d.client_id, d.doc_id].some((x) => String(x).toLowerCase().includes(S.q.toLowerCase()))));
   const byDoc = itemMap();
-  $("#docsSub").textContent = t("docsSub", { n: docs.length, m: new Set(docs.map((d) => d.client_id)).size });
+  $("#docsSub").textContent = S.inbox.problems?.length ? "" : t("docsSub", { n: docs.length, m: new Set(docs.map((d) => d.client_id)).size });
   $("#docGrid").innerHTML = docs.length ? docs.map((d) => {
     const it = byDoc.get(d.doc_id);
     const st = S.review.status?.[d.doc_id];
@@ -979,7 +980,7 @@ function renderDocs() {
       <span class="thumb"><img src="${esc(picUrl("img", d.image))}" alt="" loading="lazy"></span>
       <span class="dn"><i class="sdot ${!it ? (ok ? "a" : "n") : it.dec ? "d" : it.must ? "" : "w"}"></i>${esc(shortName(clientName(d.client_id)))}<span class="cid">${esc(d.client_id)}</span></span>
       <span class="ds">${label ? `<b>${esc(label)}</b> · ` : ""}${esc(ex)}</span><span class="fn mono">${esc(fileName(d.doc_id))}</span></button>`;
-  }).join("") : `<p class="empty">${esc(S.q ? t("noMatch", { q: S.q }) : t("emptyTitle"))}</p>`;
+  }).join("") : `<p class="empty">${esc(S.q ? t("noMatch", { q: S.q }) : t(S.inbox.problems?.length ? "boxBadTitle" : S.inbox.unread?.length ? "noneReadTitle" : "emptyTitle"))}</p>`;
   $$("#docGrid .doc").forEach((el) => (el.onclick = () => openDoc(el.dataset.open, null)));
 }
 
