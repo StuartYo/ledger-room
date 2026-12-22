@@ -24,6 +24,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import ssl
 import sys
 import threading
@@ -73,6 +74,7 @@ REVIEW_LOCK = threading.Lock()
 OVERRIDE_LOCK = threading.Lock()
 RUNNING = {"queued", "loading model", "reading", "agent"}
 UI_INBOXES = ROOT / "web" / "inboxes.json"
+SAMPLES = DATA / "samples"            # finished checks of synthetic inboxes, in git (scripts/make_samples.py)
 BOX_CACHE: dict[str, dict] = {}       # run id -> runs/<run>/field_boxes.json (tight field boxes, drawing only)
 BOX_LOCK = threading.Lock()
 
@@ -204,6 +206,23 @@ def run_is_synthetic(run: str, result: dict) -> bool:
         except (OSError, ValueError):
             return False
     return result.get("synthetic") is True
+
+
+def seed_samples() -> list[str]:
+    """Copy the finished checks that ship with the program (data/samples) into data/out for each inbox that has none,
+    so a fresh download shows results before any model is installed. An inbox with a check of its own is left alone."""
+    done = []
+    for src in sorted((SAMPLES / "runs").glob("*/result.json")):
+        run, rd = src.parent.name, OUT / "runs"
+        if any(rd.glob(run.split("-")[0] + "-*/result.json")):
+            continue
+        tmp = rd / f".{run}.tmp"        # renamed when complete: a stopped copy is not taken for a finished check
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.copytree(src.parent, tmp)
+        tmp.rename(rd / run)
+        AuditLog(rd / run / "audit_log.jsonl").add("sample_copied", run_id=run)
+        done.append(run)
+    return done
 
 
 def server_utc_offset_s():
@@ -1118,6 +1137,7 @@ def main():
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(a.cert, a.key)
+    seed_samples()
     OPLOG = AuditLog(OUT / "oplog.jsonl", append=True)
     oplog("server_start", host=a.host, port=a.port, mode="single local user" if CFG["local"] else
           f"{len(CFG['users'])} accounts", key_file=str(keys.audit_key_path()), strict=pipeline.STRICT)
