@@ -1360,6 +1360,7 @@ def is_loopback(host: str) -> bool:
 class Server(ThreadingHTTPServer):
     """ThreadingHTTPServer that does the TLS handshake in the request thread (a slow client cannot stall accept)."""
     ssl_ctx: ssl.SSLContext | None = None
+    request_queue_size = 64                 # the default 5 dropped a thumbnail now and then when a page asks for many
     allow_reuse_address = os.name != "nt"   # on Windows it lets a second copy listen on the same port, unnoticed
 
     def finish_request(self, request, client_address):
