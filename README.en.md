@@ -7,10 +7,10 @@ is filed, on one machine inside the office.** A vision-language model on an Inte
 checks them and the MOF e-invoice platform download against the tax rules, and a bookkeeper opens only the vouchers
 still in doubt, each with its reason and legal source. Client data never leaves the office network.
 
-![Ledger Room overview on the organizers' Arc Pro B70 host: 50 synthetic vouchers read, 23 need a decision, 3 cleared by the review agent and verified by code](docs/img/overview_b70_host.png)
+![The decision screen: the same voucher was handed in twice, the invoice number and the total are framed on the photo, and four one-key decisions follow](docs/img/decide_en.png)
 
-*Live run on the organizers' Arc Pro B70 host, synthetic sample firm. Also: a held voucher with its reason, the law
-it rests on, the evidence crops and one-key decisions ([second screenshot](docs/img/held_voucher_b70_host.png)).*
+*The decision screen on a laptop, synthetic sample firm. The first version, run live on the organizers' Arc Pro B70 host:
+[overview](docs/img/overview_b70_host.png), [a held voucher](docs/img/held_voucher_b70_host.png).*
 
 | Start here | |
 |---|---|
