@@ -63,7 +63,7 @@
           </div>
           <aside class="side">
             <div class="card clientcard"><h2 data-i18n="clients"></h2><ul class="clist" id="clients"></ul></div>
-            <div class="card"><h2 data-i18n="chkHead"></h2><ul class="checks" id="checks"></ul><div class="expwrap" id="expWrap"></div></div>
+            <div class="card"><h2 data-i18n="chkHead"></h2><ul class="checks" id="checks"></ul></div>
           </aside>
         </div>
       </section>
@@ -89,13 +89,14 @@
             </div>
             <div class="stagewrap" id="stage">
               <div class="paper" id="paper"><img id="viewImg" alt=""></div>
-              <div class="einvcard" id="viewNoImg" hidden></div>
+              <div class="stagenote" id="photoNote" role="status" hidden></div>
+              <div class="stagenote" id="viewNoImg" hidden></div>
             </div>
           </div>
           <div class="card panel" id="panel">
             <div class="ph">
               <div class="row1"><h2 id="viewTitle"></h2><span class="tag" id="viewCid"></span>
-                <div class="nav"><button class="iconbtn" id="viewPrev" data-ic="chevronLeft" data-i18n-title="kMove" aria-label="Previous"></button><span id="viewPos"></span><button class="iconbtn" id="viewNext" data-ic="chevronRight" data-i18n-title="kMove" aria-label="Next"></button></div></div>
+                <div class="nav"><button class="iconbtn" id="viewPrev" data-ic="chevronLeft" data-i18n-title="prev" data-i18n-aria="prev"></button><span id="viewPos"></span><button class="iconbtn" id="viewNext" data-ic="chevronRight" data-i18n-title="next" data-i18n-aria="next"></button></div></div>
               <div class="meta" id="viewMeta"></div>
             </div>
             <div class="pscroll" id="pscroll">
@@ -135,7 +136,7 @@
       </section>
 
       <section class="screen" id="v-log">
-        <div class="titlerow"><div class="grow"><h1 data-i18n="logTitle"></h1></div></div>
+        <div class="titlerow"><div class="grow"><h1 data-i18n="logTitle"></h1><p id="logSub"></p></div></div>
         <div class="logcols">
           <div class="card logcard">
             <h2><span data-i18n="auditHead"></span> <small data-i18n="auditSub"></small></h2>

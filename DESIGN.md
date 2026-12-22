@@ -30,13 +30,13 @@ Four layers, each a clear step from the next. Line height 1.45 for body text, 1.
 
 | Token | Size / weight | Used for |
 |---|---|---|
-| `--fs-title` | 26 px / 700, tracking -0.02em | Page title: "35 vouchers are waiting for you", "Export done" |
+| `--fs-title` | 26 px / 700, tracking -0.02em | Page title: "8 need your decision", "Export done" |
 | `--fs-section` | 16 px / 700 (the review panel's voucher name: 18 px) | Card and panel headings: Clients, Before you export, Files |
 | `--fs-body` | 14 px / 400 | Table cells, read field values, buttons, list rows |
 | `--fs-meta` | 13 px / 400 | One-line explanations under a title, the lede, hints |
 | `--fs-label` | 12 px / 500, colour `--muted`, tracking +0.01em | Column headings, field names, legends, small counts |
 
-Big numbers (the before and after counts, legend counts) are 20 to 30 px / 700. Numbers in tables use tabular
+Big numbers (the counts under the strip) are 20 px / 700. Numbers in tables use tabular
 figures and are right aligned with the `NT$` unit; codes use IBM Plex Mono at 12.5 px.
 
 ## Colour
@@ -47,12 +47,13 @@ One accent, the rest ink and greys. Colour always has a job; nothing is coloured
 |---|---|---|
 | `--text` | `#0b0d10` | Ink: titles, values, the primary button |
 | `--text-2` | `#3a4048` | Secondary text |
-| `--muted` / `--faint` | `#5f6670` / `#8b929c` | Labels, meta, hints |
+| `--muted` | `#5f6670` | Labels, meta, hints: the lightest grey for anything that is read (5.8 : 1 on white) |
+| `--faint` | `#8b929c` | Icons only (3.1 : 1): never text |
 | `--ground` / `--surface` / `--raised` | `#f2f4f7` / `#ffffff` / `#eceff3` | Page, cards, ghost buttons and chips |
 | `--border` / `--rule` | `#e3e6ea` / `#eef0f3` | Card edges, table rules |
-| `--hue` (accent) | `#1d5fbf` (soft `#e8f0fb`, ink `#174d9c`) | What waits for a person: must decide, the "need you" count, demo mode |
-| `--amber` | `#a15c07` | A value read only once (needs the paper) |
-| `--pos` / `--neg` | `#2e7d32` / `#b3261e` | Log verified, done / log broken |
+| `--hue` (accent) | `#1d5fbf` (soft `#e8f0fb`, ink `#174d9c`) | What waits for a person: must decide, the fields a voucher was held for (soft), demo mode |
+| `--amber` | `#a15c07` | "Check the paper": only on the fields this voucher needs a person to compare |
+| `--pos` / `--neg` | `#2b782f` / `#b3261e` | Log verified, done / log broken |
 
 The primary action is ink (`--accent`), not the accent blue, so the blue keeps meaning "this needs you".
 
@@ -66,19 +67,27 @@ The primary action is ink (`--accent`), not the accent blue, so the blue keeps m
 
 - Frame: icon rail (56 px), top bar (52 px), canvas, key bar (36 px). The page itself never scrolls on a desktop;
   tables and panels scroll inside.
-- Overview: one line saying what the product is, the title, then a before and after pair (everything checked, then
-  how many need a person; both numbers come from the run), the strip of one cell per voucher, the queue table and
-  the side column.
+- Overview: one line saying what the product is, the title (how many need a decision), the strip of one cell per
+  voucher with the counts under it, the queue table and the side column. The page has one set of counts: read = must
+  decide + worth a look + no problem + decided. The model, the operator and the reading method are on the log page.
 - Review: list, voucher image, decision panel. At 1366 and 1440 the list folds to 112 px and still names each
-  voucher (client code, last four digits, amount); the four decision keys sit in one row; a second reason and the
-  "check the paper" hint fold to one line. At least seven read fields stay in view at 1366 x 768.
-- The end of the flow is a result screen: files, counts, the file's lines, next steps.
-- Checked at 1366 x 768, 1440 x 900 and 1920 x 945, in Chinese and English.
+  voucher (client code, last four digits, amount). The four decision keys are two by two at every width, each with
+  the line that says what it does; a second reason folds to one line. The fields the voucher was held for come first,
+  tinted, and are in view without scrolling; the rest scroll.
+- The photo and the fields always belong to the same voucher: until its photo is on screen a voucher cannot be decided
+  or corrected. A voucher that has to be compared with the paper has no suggested key; Enter opens the field to correct.
+- "Before you export" shows only the next step on windows up to 820 px high.
+- The end of the flow is a result screen: files, counts, the file's lines, next steps. The counts are the ones in the file.
+- Checked at 1366 x 768 and 1920 x 1080, in Chinese and English.
 
 ## Do and do not
 
-- Do: one primary button per screen with a concrete label ("Start deciding", "Build the demo export").
+- Do: one primary button per screen with a concrete label ("Start deciding", "Export the demo file").
+- Do: name one thing one way (the list is at the top of `web/static/i18n.js`), and say what a button will do.
+- Do: make anything clickable at least 24 x 24 px, main actions 32 px or more, and a real button or link.
+- Do: let a reason, a hint or a file name wrap to a second line rather than cut it short, in both languages.
 - Do: show the evidence (field, crop, law, hash chain) next to the decision it supports.
 - Do: label synthetic data and demo mode in words, on screen.
 - Do not: marketing layouts (centred hero, scroll story, three icon cards), gradients, glow, glass, emoji icons.
-- Do not: colour a whole row or card edge to signal state; use the dot, the tag or the text.
+- Do not: colour a whole row or card edge to signal state; use the dot, the tag or the text. The one exception is the
+  fields a voucher was held for, on the review screen.

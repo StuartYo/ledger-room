@@ -356,6 +356,7 @@ class Exception_:
     related_docs: list[str] = field(default_factory=list)
     confidence: str = "high"        # high = keyword/arith evidence; medium = model-suggested category
     citations: list[dict] | None = None   # overrides the rule's default citations for this exception
+    params: dict | None = None      # what the page needs to word this exception itself (web/static/i18n.js ruleSays)
 
     def to_dict(self) -> dict:
         r = RULES[self.rule_id]
@@ -370,6 +371,7 @@ class Exception_:
             "related_docs": self.related_docs,
             "confidence": self.confidence,
             "citations": self.citations if self.citations is not None else r["citations"],
+            **({"params": self.params} if self.params else {}),
         }
 
 
@@ -794,11 +796,12 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
                     out.append(Exception_(d.doc_id, d.client_id, "S19_NONDEDUCTIBLE", "warning",
                                           f"To confirm: input tax NT${tax:,} is not deductible if this was entertainment "
                                           f"or a staff benefit (Art. 19(1) {art}); {why}. Deductible if bought for resale "
-                                          "or as a business cost.", ["items", "note"], confidence=conf))
+                                          "or as a business cost.", ["items", "note"], confidence=conf,
+                                          params={"category": cat, "keyword": kw}))
                 else:
                     out.append(Exception_(d.doc_id, d.client_id, "S19_NONDEDUCTIBLE", "medium",
                                           f"Input tax NT${tax:,} is not deductible: Art. 19(1) {art}; {why}.",
-                                          ["items", "note"], confidence=conf))
+                                          ["items", "note"], confidence=conf, params={"category": cat, "keyword": kw}))
 
         # 7. deductibility of the voucher itself (Art. 19(1)(1), Art. 33)
         if d.doc_type in TAX_VOUCHERS:
@@ -889,11 +892,12 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
             if cat and cat in limits and d.total > limits[cat]:
                 out.append(Exception_(d.doc_id, d.client_id, "OVER_LIMIT", "medium",
                                       f"{cat} total NT${d.total:,} exceeds the client limit NT${limits[cat]:,} per document"
-                                      + (f" (matched '{kw}')." if kw else "."), ["total", "items"]))
+                                      + (f" (matched '{kw}')." if kw else "."), ["total", "items"],
+                                      params={"category": cat, "limit": limits[cat]}))
             elif "any" in limits and d.total > limits["any"]:
                 out.append(Exception_(d.doc_id, d.client_id, "OVER_LIMIT", "medium",
                                       f"Total NT${d.total:,} exceeds the client's approval threshold NT${limits['any']:,}.",
-                                      ["total"]))
+                                      ["total"], params={"category": None, "limit": limits["any"]}))
 
         # 6. period
         p0, p1 = date.fromisoformat(c["period"][0]), date.fromisoformat(c["period"][1])
@@ -904,17 +908,18 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
                                       f"Dated {d.date.isoformat()}, before the filing period {p0}..{p1}. Allowed as a "
                                       "deferred claim (Enforcement Rules Art. 29; from the second period on, with a "
                                       "stated reason). Confirm it was not already claimed in its own period.",
-                                      ["date"], citations=CITE_PERIOD_EARLY))
+                                      ["date"], citations=CITE_PERIOD_EARLY, params={"kind": "early"}))
             elif d.date > p1:
                 out.append(Exception_(d.doc_id, d.client_id, "PERIOD_MISMATCH", "medium",
                                       f"Dated {d.date.isoformat()}, after the filing period ends ({p1}).",
-                                      ["date"]))
+                                      ["date"], params={"kind": "late"}))
             elif d.invoice_period:
                 a, b = d.invoice_period.split("/")
                 if d.date.strftime("%Y-%m") not in (a, b):
                     out.append(Exception_(d.doc_id, d.client_id, "PERIOD_MISMATCH", "medium",
                                           f"Printed invoice period {d.invoice_period} does not contain the printed date "
-                                          f"{d.date.isoformat()} (internal inconsistency).", ["date", "invoice_period"]))
+                                          f"{d.date.isoformat()} (internal inconsistency).", ["date", "invoice_period"],
+                                          params={"kind": "label"}))
 
     # 9. Audit Regulations Art. 67(3): plain receipts issued by small businesses (printed 免用統一發票), cumulative per
     #    client, capped at 3% of the year's manufacturing expenses + operating expenses. Off unless both figures are
@@ -1002,6 +1007,7 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
                      "often travels with the invoice or detail for the same purchase): " if slip else
                      "Possible duplicate (same seller, date and amount, no shared invoice number; two same-day "
                      "purchases at the same price are normal, so check with the client): ")
+            unsure = {"match": "slip" if slip else "sale"}
             if earlier_same:
                 e = earlier_same[0]
                 sure = same_no(e)
@@ -1009,7 +1015,8 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
                                       ("" if sure else maybe) +
                                       f"Same voucher already submitted by this client ({e.month}: {e.doc_id})." + why,
                                       ["invoice_no", "seller_ubn", "date", "total"], related_docs=[e.doc_id],
-                                      citations=CITE_DUP_VAT if tax > 0 else CITE_DUP_INCOME))
+                                      citations=CITE_DUP_VAT if tax > 0 else CITE_DUP_INCOME,
+                                      params={"match": "number"} if sure else unsure))
             if others:
                 sure = any(same_no(o) for o in others)
                 out.append(Exception_(d.doc_id, d.client_id, "DUP_CROSS_CLIENT", "high" if sure else "warning",
@@ -1017,7 +1024,8 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
                                       + ", ".join(sorted({o.client_id for o in others})) + "." + why,
                                       ["invoice_no", "seller_ubn", "date", "total"],
                                       related_docs=[o.doc_id for o in others],
-                                      citations=CITE_DUP_VAT_CROSS if tax > 0 else CITE_DUP_INCOME))
+                                      citations=CITE_DUP_VAT_CROSS if tax > 0 else CITE_DUP_INCOME,
+                                      params={"match": "number"} if sure else unsure))
     return out
 
 
