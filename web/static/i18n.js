@@ -217,7 +217,7 @@ const I18N = {
     resSubDemo: "檔案列出全部 {n} 張，這期要報的有 {r} 張。{d} 張照你的決定。這是示範，沒有存檔。",
     resAgain: "重來一次", resLog: "看紀錄", resBack: "回到待決定", resOpen: "看匯出結果",
     resFiles: "檔案", resCounts: "張數", resPreview: "檔案內容", resPrevSub: "共 {n} 列，欄位照國稅局的進項媒體申報檔排",
-    resLines: "{n} 列", resXlsxNote: "申報檔（Excel，給記帳士看）", resMediaNote: "申報檔（CSV，給記帳士看）", resSummaryNote: "免用統一發票收據的合計（401 申報書用）", resDownload: "下載",
+    resLines: "{n} 列", resXlsxNote: "申報檔（Excel，給記帳士看）", resMediaNote: "同一份資料（CSV，給別的程式匯入）", resSummaryNote: "免用統一發票收據的合計（401 申報書用）", resDownload: "下載",
     pvClient: "客戶", pvInv: "發票號碼", pvDate: "日期", pvCodes: "格式・扣抵代號", pvTax: "稅額",
     pvTotal: "總計", pvStatus: "結果", pvDecision: "決定", pvRule: "照規則",
     // the second look by an AI (the agent): AI checks, code verifies, a person signs
@@ -458,7 +458,7 @@ const I18N = {
     resSubDemo: "The file lists all {n} vouchers; {r} are filed this period. {d} follow your decisions. This is a demo: nothing was saved.",
     resAgain: "Start over", resLog: "Open the log", resBack: "Back to the list", resOpen: "View the export",
     resFiles: "Files", resCounts: "Vouchers", resPreview: "What is in the file", resPrevSub: "{n} lines, laid out like the tax office's input records",
-    resLines: "{n} lines", resXlsxNote: "Tax file (Excel, for your accountant)", resMediaNote: "Tax file (CSV, for your accountant)", resSummaryNote: "Receipt totals for the 401 return", resDownload: "Download",
+    resLines: "{n} lines", resXlsxNote: "Tax file (Excel, for your accountant)", resMediaNote: "The same lines (CSV, for another program)", resSummaryNote: "Receipt totals for the 401 return", resDownload: "Download",
     pvClient: "Client", pvInv: "Invoice no.", pvDate: "Date", pvCodes: "Format · deduction", pvTax: "Tax",
     pvTotal: "Total", pvStatus: "Result", pvDecision: "Decision", pvRule: "by the rules",
     tabAgent: "Cleared by AI", agentShort: "Checked by AI, verified by code",

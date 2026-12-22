@@ -39,12 +39,12 @@ import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # allow `python web/server.py`
 
 from ledger_room import agent as agentlib  # noqa: E402
-from ledger_room import (corrections, export, get_model, intake, keys, period_check, pipeline, privacy, rules,  # noqa: E402
+from ledger_room import (corrections, export, filing_sheet, get_model, intake, keys, period_check, pipeline, privacy, rules,  # noqa: E402
                          voucher_export)
 from ledger_room.pipeline import DATA, OUT, AuditLog  # noqa: E402
 from web import users as userdb  # noqa: E402
@@ -241,7 +241,17 @@ def _hval(v) -> str:
 
 
 def attachment(name: str) -> str:
-    return 'attachment; filename="' + _hval(name).replace('"', "") + '"'
+    name = _hval(name).replace('"', "")
+    plain = name.encode("ascii", "ignore").decode("ascii")
+    return f'attachment; filename="{plain}"' + ("" if plain == name else f"; filename*=UTF-8''{quote(name)}")
+
+
+def sheet_name(run: str, result: dict, demo: bool = False) -> str:
+    """申報檔_<the inbox's name>_<when>.xlsx: a file a bookkeeper gets from several companies, and more than once."""
+    st = (result.get("summary") or {}).get("set") or run
+    name = next((b["name"]["zh"] for b in inboxes() if b["set"] == st), st)
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "_", re.sub(r"\s+", "", name)).strip("._") or st
+    return f"申報檔_{name}_{time.strftime('%Y%m%d-%H%M')}{'_示範' if demo else ''}.xlsx"
 
 
 def ui_config() -> dict:
@@ -954,12 +964,17 @@ class H(BaseHTTPRequestHandler):
                                     filed=period_check.export_record(result, review))
                 if not clear:
                     text = privacy.mask_csv(text, privacy.personal_names(result))
+                name = f"ledger_room_{run}_media_reviewed{'' if clear else '_masked'}"
+                csv_name, xlsx_name = name + ".csv", name + ".xlsx"
+                if fmt != "csv" and q.get("lang") == "en":       # in English: the CSV's own columns
+                    book = voucher_export.csv_as_xlsx(text)
+                elif fmt != "csv":
+                    book = filing_sheet.xlsx(result, export.rows(result, review), None if clear else privacy.personal_names(result))
+                    xlsx_name = sheet_name(run, result)
                 if fmt == "both":       # the page saves one and shows the lines of the other: one export, one entry on record
-                    name = f"ledger_room_{run}_media_reviewed{'' if clear else '_masked'}"
-                    return self._json({"csv": {"name": name + ".csv", "csv": text}, "xlsx": {
-                        "name": name + ".xlsx", "b64": base64.b64encode(voucher_export.csv_as_xlsx(text)).decode("ascii")}})
-                b = voucher_export.csv_as_xlsx(text) if fmt == "xlsx" else text.encode("utf-8")
-                name = f"ledger_room_{run}_media_reviewed{'' if clear else '_masked'}.{fmt}"
+                    return self._json({"csv": {"name": csv_name, "csv": text},
+                                       "xlsx": {"name": xlsx_name, "b64": base64.b64encode(book).decode("ascii")}})
+                b, name = (book, xlsx_name) if fmt == "xlsx" else (text.encode("utf-8"), csv_name)
                 ctype = voucher_export.XLSX_TYPE if fmt == "xlsx" else "text/csv; charset=utf-8"
                 self._headers(ctype, len(b), 200, {"Content-Disposition": attachment(name)})
                 self.wfile.write(b)
@@ -1217,7 +1232,11 @@ class H(BaseHTTPRequestHandler):
         w.writeheader()
         w.writerows(export.period_summary(result))
         summary = privacy.mask_csv("﻿" + buf.getvalue(), names)
+        en = body.get("lang") == "en"
+        book = voucher_export.csv_as_xlsx(media) if en else filing_sheet.xlsx(result, export.rows(result, review), names)
         return self._json({"demo": True, "logged": False, "counts": counts, "reviewed": len(review),
+                           "xlsx": {"name": f"ledger_room_{run}_DEMO.xlsx" if en else sheet_name(run, result, demo=True),
+                                    "b64": base64.b64encode(book).decode("ascii")},
                            "media": {"name": f"ledger_room_{run}_media_reviewed_masked_DEMO.csv", "csv": media},
                            "summary": {"name": f"ledger_room_{run}_401_summary_DEMO.csv", "csv": summary}})
 

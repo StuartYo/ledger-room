@@ -244,12 +244,12 @@ def test_the_counts_before_and_after_an_export_match_the_file():
     """export.py apply_review: a receipt has no input line, and a voucher with a field missing stays on hold, whatever a
     person decides on it."""
     r = run(r"""
-      start([["a", ["DUP_CROSS_MONTH"], {}], ["b", ["OVER_LIMIT"], {}], ["c", ["OVER_LIMIT"], {}], ["d", ["READ_FAILED"], {}], ["e", [], {}], ["f", ["DUP_CROSS_MONTH"], {}]]);
+      start([["a", ["DUP_CROSS_MONTH"], {}], ["b", ["OVER_LIMIT"], {}], ["c", ["OVER_LIMIT"], {}], ["d", ["READ_FAILED"], {}], ["e", [], {}], ["f", ["DUP_CROSS_MONTH"], {}], ["g", ["S19_NONDEDUCTIBLE"], {}], ["h", ["S19_NONDEDUCTIBLE"], {}]]);
       S.review.missing = { d: ["doc_type", "date"] };
-      S.review.status = { a: "HOLD", b: "NOT_IN_FILE", c: "NOT_IN_FILE", d: "HOLD", e: "READY", f: "HOLD" };
-      S.review.decisions = Object.fromEntries(Object.entries({ a: "confirm", b: "confirm", c: "nondeductible", d: "confirm", f: "nondeductible" }).map(([k, v]) => [k, { decision: v }]));
+      S.review.status = { a: "HOLD", b: "NOT_IN_FILE", c: "NOT_IN_FILE", d: "HOLD", e: "READY", f: "HOLD", g: "READY", h: "READY" };
+      S.review.decisions = Object.fromEntries(Object.entries({ a: "confirm", b: "confirm", c: "nondeductible", d: "confirm", f: "nondeductible", h: "confirm" }).map(([k, v]) => [k, { decision: v }]));
       return page("exportCounts()");""")
-    assert r == {"ready": 3, "nonded": 1, "exclude": 0, "defer": 0, "notin": 2, "hold": 1}
+    assert r == {"ready": 5, "nonded": 2, "exclude": 0, "defer": 0, "notin": 2, "hold": 1}
 
 
 def test_english_after_the_number_one():
@@ -490,3 +490,11 @@ def test_leaving_the_game_while_it_loads_does_not_bring_it_back():
       page("leaveGuess()"); await answer();
       return { screen: S.screen, demo: !!S.demo, ...seen() };""")
     assert r["screen"] == "queue" and r["set"] == r["inbox"] == "beta" and not r["demo"]
+
+
+def test_the_figures_of_the_lines_are_shown_only_when_they_add_up():
+    r = run(r"""
+      const items = [{ desc: "六角板手組", qty: 2, amount: 820 }, { desc: "電鑽鑽頭", qty: 2, amount: 640 }], bad = [{ desc: "六角板手組", qty: 1, amount: 100 }, { desc: "電鑽鑽頭", amount: null }];
+      const show = (i, f) => page("showVal")("items", i, f);
+      return [show(items, { net: 1390, total: 1460 }), show(items, { net: 1390, total: 4460 }), show(bad, { net: 95, total: 100 }), show("紅酒; 起司")];""")
+    assert r == ["六角板手組 × 2 NT$820；電鑽鑽頭 × 2 NT$640", "六角板手組；電鑽鑽頭", "六角板手組；電鑽鑽頭", "紅酒；起司"]

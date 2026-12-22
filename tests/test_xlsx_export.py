@@ -67,7 +67,7 @@ def test_web_export_as_xlsx_has_the_same_lines_as_the_csv(web):  # noqa: F811
     assert _post(port, "/api/correct", {"run": run, "doc_id": DOC, "field": "net", "value": "1000"})[0] == 200
     code, text, _ = req(port, "GET", f"/api/export?run={run}")
     rows = list(csv.reader(io.StringIO(text.decode("utf-8-sig"))))
-    code, data, headers = req(port, "GET", f"/api/export?run={run}&format=xlsx")
+    code, data, headers = req(port, "GET", f"/api/export?run={run}&format=xlsx&lang=en")
     assert code == 200 and "spreadsheetml" in headers.getheader("Content-Type")
     assert f"ledger_room_{run}_media_reviewed_masked.xlsx" in headers.getheader("Content-Disposition")
     got = cells(data)
@@ -86,7 +86,7 @@ def test_the_page_gets_both_files_from_one_export(web):  # noqa: F811
     port, out, run = web
     rdir = out / "runs" / run
     (rdir / "result.json").write_text(json.dumps(result(doc()), ensure_ascii=False), encoding="utf-8")
-    code, data, _ = req(port, "GET", f"/api/export?run={run}&format=both")
+    code, data, _ = req(port, "GET", f"/api/export?run={run}&format=both&lang=en")
     r = json.loads(data)
     assert code == 200 and [f["name"] for f in (r["xlsx"], r["csv"])] == [f"ledger_room_{run}_media_reviewed_masked.{x}" for x in ("xlsx", "csv")]
     log = [json.loads(x) for x in (rdir / "review.jsonl").read_text(encoding="utf-8").splitlines()]

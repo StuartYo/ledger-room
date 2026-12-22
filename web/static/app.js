@@ -43,12 +43,18 @@ const fmtVal = (f, v) => (v == null || v === "" ? t("fEmpty") : AMOUNT.includes(
 // the voucher type; a ticket or a customs certificate has its own, the reader only says "receipt" (corrections.py reading)
 const kindOf = (d) => d?.tax_voucher_kind || d?.fields?.doc_type;
 // a field as the page shows it (i18n.js goods, hant); editing and the export keep what was read
-function showVal(f, v) {
+function showVal(f, v, fields) {
   if (v == null) return "";
   if (AMOUNT.includes(f)) return nt(v);
   if (f === "doc_type") return DOC_TYPE[S.lang]?.[v] || v;
   if (f === "category") return KIND_OF[S.lang][v] || hant(v);
-  if (f === "items") return goods(Array.isArray(v) ? v : v.split("; ").map((desc) => ({ desc }))).map((i) => [hant(i.desc), i.qty != null ? `× ${i.qty}` : "", i.amount != null ? nt(i.amount) : ""].filter(Boolean).join(" ")).join(S.lang === "zh" ? "；" : "; ");
+  if (f === "items") {
+    // the small reader often gets the figures of the lines wrong, and nothing is filed from them: they are shown only when
+    // they add up to the net or the total, the names always (Art. 19 is judged by them)
+    const g = goods(Array.isArray(v) ? v : v.split("; ").map((desc) => ({ desc })));
+    const sum = g.reduce((n, i) => n + (i.amount ?? NaN), 0), sure = [fields?.net, fields?.total].some((x) => x != null && Math.abs(x - sum) <= 1);
+    return g.map((i) => [hant(i.desc), sure && i.qty != null ? `× ${i.qty}` : "", sure ? nt(i.amount) : ""].filter(Boolean).join(" ")).join(S.lang === "zh" ? "；" : "; ");
+  }
   return hant(v);
 }
 // what a voucher still needs before it can be filed (/api/review missing); "tax_type", a tax of 0, is settled in the tax field
@@ -1157,7 +1163,7 @@ function renderReview() {
   const keys = (S.allFields ? FIELD_KEYS : d.read_failed ? FIELD_KEYS.filter((x) => EDITABLE.includes(x)) : FIELD_CORE.concat(FIELD_KEYS.filter((x) => !FIELD_CORE.includes(x) && top.has(x) && f[x] != null)))
     .slice().sort((a, b) => top.has(b) - top.has(a));
   const rows = d.fields ? keys.map((x) => {
-    const val = showVal(x, x === "doc_type" ? kindOf(d) : f[x]), has = val !== "";
+    const val = showVal(x, x === "doc_type" ? kindOf(d) : f[x], f), has = val !== "";
     const c = corr[x];
     // a value the agent proposed and code verified: changed (first reading struck through) or confirmed as read
     const acc = !c && aok && A.checks?.[x]?.accepted ? A.checks[x] : null;
@@ -1814,7 +1820,7 @@ async function followJob(job) {
 // ---------- export ----------
 function exportCounts() {
   const c = { ready: 0, nonded: 0, exclude: 0, defer: 0, notin: 0, hold: 0 };
-  const decided = S.review.decisions || {};
+  const decided = S.review.decisions || {}, s19 = new Set((S.run?.exceptions || []).filter((e) => e.rule_id === "S19_NONDEDUCTIBLE").map((e) => e.doc_id));
   Object.entries(S.review.status || {}).forEach(([doc, st]) => {
     const d = decided[doc]?.decision;
     if (d === "exclude") c.exclude++;
@@ -1822,7 +1828,7 @@ function exportCounts() {
     else if (st === "NOT_IN_FILE") c.notin++;                                       // no input line, whatever was decided
     else if (d && missingOf(doc).length) c.hold++;                                  // export.py apply_review
     else if (d === "nondeductible") { c.ready++; c.nonded++; }
-    else if (d === "confirm" || st === "READY") c.ready++;
+    else if (d === "confirm" || st === "READY") { c.ready++; if (!d && s19.has(doc)) c.nonded++; }   // undecided: deduction code 3
     else if (st === "HOLD") c.hold++;
     else c.notin++;
   });
@@ -1862,7 +1868,7 @@ async function confirmExport() {
 async function realExport(kind) {
   const run = S.runId;
   let r;
-  try { r = await j(`api/export?run=${encodeURIComponent(run)}&format=both${um()}`); } catch (e) { toast(said(e.body) || t("expFail")); return; }
+  try { r = await j(`api/export?run=${encodeURIComponent(run)}&format=both&lang=${S.lang}${um()}`); } catch (e) { toast(said(e.body) || t("expFail")); return; }
   saveFile(r[kind]);
   if (S.runId !== run) return;
   await loadReview();
@@ -1934,11 +1940,11 @@ async function demoExport() {
   const run = S.runId;
   const decisions = Object.fromEntries(Object.entries(S.review.decisions || {}).map(([k, v]) => [k, v.decision]));
   let r;
-  try { r = await post("api/demo-export", { run, decisions }); } catch (e) { toast(e.message || t("expFail")); return; }
+  try { r = await post("api/demo-export", { run, decisions, lang: S.lang }); } catch (e) { toast(e.message || t("expFail")); return; }
   if (S.runId !== run || !S.demo) return;
   const ts = new Date().toISOString();
   S.review.exports = [{ user: t("demoUser"), ts, counts: r.counts, demo: true }];
-  showResult({ demo: true, run, counts: exportCounts(), media: r.media, files: [{ ...r.media, note: "resMediaNote" }, { ...r.summary, note: "resSummaryNote" }], who: t("demoUser"), ts });
+  showResult({ demo: true, run, counts: exportCounts(), media: r.media, files: [{ ...r.xlsx, note: "resXlsxNote" }, { ...r.media, note: "resMediaNote" }, { ...r.summary, note: "resSummaryNote" }], who: t("demoUser"), ts });
 }
 
 // ---------- the result screen: the end of the flow ----------

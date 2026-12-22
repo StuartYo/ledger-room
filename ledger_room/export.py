@@ -55,8 +55,43 @@ STATUS_LABEL = {
 COLUMNS = ["client_id", "client_ubn", "doc_id", "status", "status_label", "format_code_格式代號",
            "deduction_code_扣抵代號", "tax_type_課稅別", "invoice_no", "date", "date_roc", "seller_ubn", "buyer_ubn",
            "net", "tax", "total", "fixed_asset_hint", "exceptions", "note"]
-NOTE_OTHER_TAX = ("receipt shows a tax amount: confirm it is a voucher kind the MOF allows as 載有稅額之其他憑證 before "
-                  "claiming input tax (VAT Enforcement Rules Art. 38(1)(13), " + rules.ART38_URL + ")")
+# What a line's note can say. The .xlsx for the bookkeeper says the same in Chinese (filing_sheet.NOTES_ZH).
+NOTES = {
+    "unread": "not read: check the paper and key it in by hand",
+    "utility": "utility bill: input tax comes from the platform e-invoice; keep the bill as payment proof",
+    "platform": "already in the platform download: not entered again",
+    "type": "voucher type not recognised: choose it from the paper",
+    "expense": "no input tax for this client: expense voucher only",
+    "presumed": "buyer UBN not readable; buyer name looks like this client: check the paper",
+    "no_buyer": "no buyer UBN: expense voucher only",
+    "other_buyer": "buyer UBN is not this client",
+    "ticket_no": "ticket number not read: key it in (the media file needs a voucher number)",
+    "resolve": "resolve first: {rules}",
+    "zero_tax": "tax is 0: key the 課稅別 (2 zero-rated or 3 exempt) by hand, or correct the tax",
+    "from_total": "no tax line printed: net and tax worked out from the total",
+    "other_tax": ("receipt shows a tax amount: confirm it is a voucher kind the MOF allows as 載有稅額之其他憑證 before "
+                  "claiming input tax (VAT Enforcement Rules Art. 38(1)(13), " + rules.ART38_URL + ")"),
+    "ticket": "transport ticket, input tax = total x 5 / 105: confirm this was an employee's business trip",
+    "customs": "customs certificate (format 28): key the 14-character 繳納證號碼 and the tax by hand",
+    "art19": "Art. 19 to confirm: code 3 unless bought for resale or as a business cost",
+    "art19_claimed": "Art. 19: the reviewer says it was for the business or for resale, so the tax is claimed",
+    "prior": "prior-period voucher: deferred claim (Enforcement Rules Art. 29)",
+    "several": "resolve first: SEVERAL_INVOICES",
+    "asset": "may be a fixed asset: confirm deduction code 2 (or 4 if non-deductible)",
+    "agent": "{field} agent-verified ({ev}): read {old}, agent {new}",
+    "corrected": "{field} corrected by {who}: read {old}, paper {new}",
+    "missing": "still missing: {fields}",
+    "d_confirm": "reviewer checked the paper: confirmed",
+    "d_nondeductible": "reviewer: input tax not deductible (code 3)",
+    "d_exclude": "reviewer: left out of this filing",
+    "d_defer": "reviewer: deferred to a later period (Enforcement Rules Art. 29)",
+}
+# settled once a person has decided on the voucher
+SETTLED = {"resolve", "several", "art19"}
+
+
+def note_en(notes: list[tuple[str, dict]]) -> str:
+    return "; ".join(NOTES[k].format(**kw) for k, kw in notes)
 
 
 def _roc(d: str | None) -> str:
@@ -131,15 +166,12 @@ def _zero_tax(f: dict, kind: str | None) -> bool:
 
 REVIEW_COLUMNS = ["review_decision", "reviewed_by", "review_note"]
 # A reviewer's decision on one document (web app, review.jsonl), applied on top of what the rules decided:
-#   confirm        the paper was checked and the reading is right: a HOLD line becomes READY (deduction code unchanged)
+#   confirm        the paper was checked and this is the client's to file: a HOLD line becomes READY, and the tax is claimed:
+#                  a line Art. 19 had put on code 3 (or 4) goes to code 1 (or 2)
 #   nondeductible  goes into the file with deduction code 3 (VAT Act Art. 19)
 #   exclude        left out of this filing (a duplicate, a voided invoice, not this client's)
 #   defer          left out of this period; claimed in a later one (Enforcement Rules Art. 29)
 DECISIONS = ("confirm", "nondeductible", "exclude", "defer")
-DECISION_NOTE = {"confirm": "reviewer checked the paper: confirmed",
-                 "nondeductible": "reviewer: input tax not deductible (code 3)",
-                 "exclude": "reviewer: left out of this filing",
-                 "defer": "reviewer: deferred to a later period (Enforcement Rules Art. 29)"}
 
 
 def apply_review(r: dict, dec: dict | None, missing: list[str] | None = None) -> dict:
@@ -149,12 +181,16 @@ def apply_review(r: dict, dec: dict | None, missing: list[str] | None = None) ->
         return r
     k = dec["decision"]
     r = dict(r)
+    notes = [("d_" + k, {})] + [n for n in r.get("notes") or [] if n[0] not in SETTLED]
     if missing and k in ("confirm", "nondeductible"):
         r["status"] = "HOLD"
-        r["note"] = "; ".join(x for x in ("still missing: " + ", ".join(missing), r["note"]) if x)
+        notes = [("missing", {"fields": ", ".join(missing)})] + (r.get("notes") or [])
     elif k == "confirm":
         if r["status"] == "HOLD":
             r["status"] = "READY" if r["format_code_格式代號"] else "NOT_IN_FILE"
+        if r["deduction_code_扣抵代號"] in ("3", "4"):
+            r["deduction_code_扣抵代號"] = {"3": "1", "4": "2"}[r["deduction_code_扣抵代號"]]
+            notes.append(("art19_claimed", {}))
     elif k == "nondeductible":
         if r["format_code_格式代號"]:
             r["status"], r["deduction_code_扣抵代號"] = "READY", "4" if r["deduction_code_扣抵代號"] in ("2", "4") else "3"
@@ -163,8 +199,7 @@ def apply_review(r: dict, dec: dict | None, missing: list[str] | None = None) ->
     else:
         r["status"] = "NOT_IN_FILE"
     r["status_label"] = STATUS_LABEL[r["status"]]
-    if r["status"] != "HOLD":
-        r["note"] = "; ".join(x for x in (DECISION_NOTE[k], r["note"]) if x)
+    r["notes"], r["note"] = notes, note_en(notes)
     r.update(review_decision=k, reviewed_by=dec.get("user") or "", review_note=dec.get("note") or "")
     return r
 
@@ -218,33 +253,34 @@ def _lines(result: dict) -> list[tuple[dict, list[str]]]:
             code = FORMAT_CODE.get(f.get("doc_type") or "")
             if code is None and tax > 0 and buyer == c["ubn"]:
                 code, other_tax = "22", True    # a receipt that states tax and names the client: held (G6)
-        notes = []
+        notes: list[tuple[str, dict]] = []
+        note = lambda k, **kw: notes.append((k, kw))      # noqa: E731
         if still_unread(d):
             # not read at all (a damaged image, a reader error): a person keys it in from the paper
             status, code, ded = "HOLD", "", ""
-            notes.append("not read: check the paper and key it in by hand")
+            note("unread")
         elif "UTILITY_BILL_PLATFORM" in ids:
             # never an input line from paper: the utility's e-invoice comes in with the platform download
             status, code, ded, tax = "NOT_IN_FILE", "", "", 0
-            notes.append("utility bill: input tax comes from the platform e-invoice; keep the bill as payment proof")
+            note("utility")
         elif "IN_PLATFORM" in ids:
             status, code, ded = "NOT_IN_FILE", "", ""
-            notes.append("already in the platform download: not entered again")
+            note("platform")
         elif code is None and f.get("doc_type") is None and f.get("invoice_no") and buyer == c["ubn"]:
             status, code, ded = "HOLD", "", ""
-            notes.append("voucher type not recognised: choose it from the paper")
+            note("type")
         elif code is None:
             status, ded = "NOT_IN_FILE", ""
-            notes.append("no input tax for this client: expense voucher only")
+            note("expense")
         elif kind is None and not buyer and any(e["rule_id"] == "BUYER_PRESUMED" for e in exs):
             status, ded = "HOLD", ""
-            notes.append("buyer UBN not readable; buyer name looks like this client: check the paper")
+            note("presumed")
         elif kind is None and not buyer:
             status, code, ded = "NOT_IN_FILE", "", ""
-            notes.append("no buyer UBN: expense voucher only")
+            note("no_buyer")
         elif buyer and buyer != c["ubn"]:
             status, code, ded = "NOT_IN_FILE", "", ""
-            notes.append("buyer UBN is not this client")
+            note("other_buyer")
         else:
             # a ticket carries no buyer UBN (Art. 38(1)(10)); in the input record the buyer is the filer
             ded = "3" if "S19_NONDEDUCTIBLE" in ids else "1"
@@ -254,42 +290,43 @@ def _lines(result: dict) -> list[tuple[dict, list[str]]]:
             status = ("HOLD" if blocking or other_tax or no_ticket_no or zero_tax or kind == "customs_payment"
                       else "READY")
             if no_ticket_no:
-                notes.append("ticket number not read: key it in (the media file needs a voucher number)")
+                note("ticket_no")
             if blocking:
-                notes.append("resolve first: " + ", ".join(sorted({e["rule_id"] for e in blocking})))
+                held = sorted({e["rule_id"] for e in blocking})
+                note("resolve", rules=", ".join(held))
             if zero_tax:
-                notes.append("tax is 0: key the 課稅別 (2 zero-rated or 3 exempt) by hand, or correct the tax")
+                note("zero_tax")
             if net != f.get("net"):
-                notes.append("no tax line printed: net and tax worked out from the total")
+                note("from_total")
             if other_tax:
-                notes.append(NOTE_OTHER_TAX)
+                note("other_tax")
             if kind == "transport_ticket":
-                notes.append("transport ticket, input tax = total x 5 / 105: confirm this was an employee's business trip")
+                note("ticket")
             if kind == "customs_payment":
-                notes.append("customs certificate (format 28): key the 14-character 繳納證號碼 and the tax by hand")
+                note("customs")
             if any(e["rule_id"] == "S19_NONDEDUCTIBLE" and e["severity"] == "warning" for e in exs):
-                notes.append("Art. 19 to confirm: code 3 unless bought for resale or as a business cost")
+                note("art19")
             if any(e["rule_id"] == "PERIOD_MISMATCH" and e["severity"] == "warning" for e in exs):
-                notes.append("prior-period voucher: deferred claim (Enforcement Rules Art. 29)")
+                note("prior")
         if not code:
             net = f.get("net")      # no tax worked out for this line, so no net either
         if status == "NOT_IN_FILE":
             missing = []
             if "SEVERAL_INVOICES" in ids:     # the invoice that was not read may be this client's
                 status = "HOLD"
-                notes.append("resolve first: SEVERAL_INVOICES")
+                note("several")
         fa = rules.fixed_asset_reason(rules.net_amount(f.get("net"), f.get("tax") if f.get("tax") is not None
                                                        else (tax or None), total),
                                       [i.get("desc") or "" for i in f.get("items") or []])
         if fa and code:
-            notes.append("may be a fixed asset: confirm deduction code 2 (or 4 if non-deductible)")
+            note("asset")
         ag = d.get("agent") or {}
         if ag.get("status") == "verified" and not ag.get("overridden"):    # agent.py: proposed by the agent, code-checked
             for k, v in (ag.get("accepted") or {}).items():
                 ev = "+".join(((ag.get("checks") or {}).get(k) or {}).get("evidence") or [])
-                notes.append(f"{k} agent-verified ({ev}): read {(ag.get('machine') or {}).get(k)}, agent {v}")
+                note("agent", field=k, ev=ev, old=(ag.get("machine") or {}).get(k), new=v)
         for k, fix in (d.get("corrections") or {}).items():    # corrections.py: a reviewer typed the value from the paper
-            notes.append(f"{k} corrected by {fix.get('user') or 'reviewer'}: read {fix.get('old')}, paper {fix.get('new')}")
+            note("corrected", field=k, who=fix.get("user") or "reviewer", old=fix.get("old"), new=fix.get("new"))
         out.append(({
             "client_id": d["client_id"], "client_ubn": c["ubn"], "doc_id": d["doc_id"], "status": status,
             "status_label": STATUS_LABEL[status],
@@ -301,7 +338,7 @@ def _lines(result: dict) -> list[tuple[dict, list[str]]]:
             "net": net if net is not None else "", "tax": tax if code else "",
             "total": f.get("total") if f.get("total") is not None else "",
             "fixed_asset_hint": fa or "",
-            "exceptions": " ".join(ids), "note": "; ".join(notes),
+            "exceptions": " ".join(ids), "note": note_en(notes), "notes": notes,
         }, missing))
     return out
 
@@ -361,7 +398,7 @@ def safe_rows(data: list[dict]) -> list[dict]:
 def write_csv(result: dict, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8-sig", newline="") as fh:   # BOM so Excel opens the Chinese headers
-        w = csv.DictWriter(fh, fieldnames=COLUMNS)
+        w = csv.DictWriter(fh, fieldnames=COLUMNS, extrasaction="ignore")
         w.writeheader()
         w.writerows(safe_rows(rows(result)))
     return path
@@ -371,7 +408,7 @@ def reviewed_csv_text(result: dict, review: dict[str, dict]) -> str:
     """The same CSV with the reviewers' decisions applied and three review columns (web app export)."""
     import io
     buf = io.StringIO()
-    w = csv.DictWriter(buf, fieldnames=COLUMNS + REVIEW_COLUMNS, lineterminator="\r\n")
+    w = csv.DictWriter(buf, fieldnames=COLUMNS + REVIEW_COLUMNS, lineterminator="\r\n", extrasaction="ignore")
     w.writeheader()
     w.writerows(safe_rows(rows(result, review)))
     return "﻿" + buf.getvalue()

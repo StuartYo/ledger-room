@@ -147,30 +147,45 @@ _XLSX_PARTS = {
         f'<Relationships xmlns="{_PKG}/relationships"><Relationship Id="rId1" Type="{_REL}/worksheet" '
         f'Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="{_REL}/styles" Target="styles.xml"/>'
         '</Relationships>',
-    # cell style 1 = number format 49 (@, text)
+    # cell styles: 1 = text (number format 49, @), 2 = the head of a sheet with widths, 3 = text that wraps, 4 = 1,234
     "xl/styles.xml":
-        f'<styleSheet xmlns="{_MAIN}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>'
-        '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
-        '</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2">'
-        '<xf numFmtId="0" xfId="0"/><xf numFmtId="49" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1">'
+        f'<styleSheet xmlns="{_MAIN}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/>'
+        '<name val="Calibri"/></font></fonts>'
+        '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+        '<fill><patternFill patternType="solid"><fgColor rgb="FFE8ECF2"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5">'
+        '<xf numFmtId="0" xfId="0"/><xf numFmtId="49" xfId="0" applyNumberFormat="1"/>'
+        '<xf numFmtId="49" fontId="1" fillId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1">'
+        '<alignment vertical="center" wrapText="1"/></xf>'
+        '<xf numFmtId="49" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment wrapText="1"/></xf>'
+        '<xf numFmtId="3" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1">'
         '<cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
 }
 
 
-def xlsx_bytes(table: list[list]) -> bytes:
+def xlsx_bytes(table: list[list], widths: list[int] | None = None, wrap: tuple[int, ...] = ()) -> bytes:
     """One sheet. A str is a text cell whatever it looks like (a tax ID keeps its leading 0, "=..." is not a formula);
-    an int is a number."""
-    def cell(ref: str, v) -> str:
+    an int is a number. With widths (one per column) it is laid out to be read: the head stays in view and can be
+    filtered, the columns in wrap break into lines, and it prints on landscape pages one page wide."""
+    def cell(ref: str, v, i: int, n: int) -> str:
         if isinstance(v, int):
-            return f'<c r="{ref}"><v>{v}</v></c>'
+            return f'<c r="{ref}"{" s=" + chr(34) + "4" + chr(34) if widths else ""}><v>{v}</v></c>'
         t = escape(re.sub("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", v))     # not allowed in XML
-        return f'<c r="{ref}" s="1" t="inlineStr"><is><t xml:space="preserve">{t}</t></is></c>'
+        s = 2 if widths and n == 1 else 3 if i in wrap else 1
+        return f'<c r="{ref}" s="{s}" t="inlineStr"><is><t xml:space="preserve">{t}</t></is></c>'
 
     col = lambda i: (chr(64 + i // 26) if i >= 26 else "") + chr(65 + i % 26)      # noqa: E731  (A..ZZ)
-    body = "".join(f'<row r="{n}">' + "".join(cell(f"{col(i)}{n}", v) for i, v in enumerate(r)) + "</row>"
+    body = "".join(f'<row r="{n}">' + "".join(cell(f"{col(i)}{n}", v, i, n) for i, v in enumerate(r)) + "</row>"
                    for n, r in enumerate(table, 1))
-    sheet = (f'<worksheet xmlns="{_MAIN}"><cols><col min="1" max="{len(table[0])}" width="14" customWidth="1"/></cols>'
-             f"<sheetData>{body}</sheetData></worksheet>")
+    cols, before, after = f'<col min="1" max="{len(table[0])}" width="14" customWidth="1"/>', "", ""
+    if widths:
+        every = f"A1:{col(len(table[0]) - 1)}{len(table)}"
+        cols = "".join(f'<col min="{i}" max="{i}" width="{w}" customWidth="1"/>' for i, w in enumerate(widths, 1))
+        before = ('<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" '
+                  'topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>')
+        # the last one: no green corner on every tax ID and code for being digits kept as text
+        after = (f'<autoFilter ref="{every}"/><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/>'
+                 f'<ignoredErrors><ignoredError sqref="{every}" numberStoredAsText="1"/></ignoredErrors>')
+    sheet = (f'<worksheet xmlns="{_MAIN}">{before}<cols>{cols}</cols><sheetData>{body}</sheetData>{after}</worksheet>')
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for name, part in {**_XLSX_PARTS, "xl/worksheets/sheet1.xml": sheet}.items():

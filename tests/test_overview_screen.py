@@ -322,7 +322,7 @@ def test_the_export_saves_excel_and_offers_csv_as_the_second_choice():
       return [await go(false), await go(true)];""")
     excel, csv_ = r
     assert "Excel" in excel["ok"] and "CSV" in excel["body"] and "開頭的 0" in excel["body"]
-    assert excel["urls"] == ["api/export?run=x-20261101-000000-live&format=both"]           # one request, one entry on record
+    assert excel["urls"] == ["api/export?run=x-20261101-000000-live&format=both&lang=zh"]   # one request, one entry on record
     assert excel["saved"][0][0].endswith("sheet") and excel["saved"][0][1] == 4
     assert csv_["saved"][0][0].startswith("text/csv")
     for x in r:
