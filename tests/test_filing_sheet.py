@@ -96,7 +96,7 @@ def test_the_file_is_named_after_the_company_and_laid_out_to_be_read(web):  # no
 
 
 def test_a_receipt_without_a_format_code_and_an_empty_voucher_can_be_written():
-    for d in (doc(doc_type="receipt", tax=None, buyer_ubn=None), doc(**dict.fromkeys(doc()["fields"]))):
+    for d in (doc(doc_type="receipt", tax=None, buyer_ubn=None), doc(**{**dict.fromkeys(doc()["fields"]), "items": []})):
         res = result(d)
         table = filing_sheet.table(res, export.rows(res, {}))
         assert None not in table[1] and len(table[1]) == len(filing_sheet.COLUMNS)
