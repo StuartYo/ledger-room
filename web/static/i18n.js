@@ -126,7 +126,7 @@ const I18N = {
     amMissing: "{f}沒讀到，照紙本填上。", amSum: "銷售額 {n} 加稅額 {x} 是 {s}，不是總計 {t}。", amFive: "稅額 {x} 不是銷售額 {n} 的 5%。",
     amAsk: "確定照這個數字報稅？紙本就印錯的話，先選「留到下期」，問記帳士。", amBack: "回去改", amGo: "照這個數字報",
     ubnAsk: "紙本就這樣印的話，先問記帳士。確定照這個號碼報？", ubnGo: "照這個號碼報",
-    artTitle: "這張的稅，確定可以扣？", artAsk: "請客、送禮、員工福利，公司付的錢也不能扣。買來賣的，或做生意要用到的才可以。申報檔會註明是審核的人確認過的。", artGo: "不是請客送禮，可以扣", artAskCar: "買小客車的稅不能扣。公司用車的修理和保養可以扣，車行買來賣的車也可以。申報檔會註明是審核的人確認過的。", artGoCar: "是修理費或買來賣的，可以扣", artBack: "不確定，回去選",
+    artTitle: "這張的稅，確定可以扣？", artAsk: "請客、送禮、員工福利，公司付的錢也不能扣。買來賣的，或做生意要用到的才可以。申報檔會註明是審核的人確認過的。", artGo: "不是請客送禮，可以扣", artAskCar: "買小客車的稅不能扣。公司用車的修理和保養可以扣，車行買來賣的車、租車業出租的車也可以。申報檔會註明是審核的人確認過的。", artGoCar: "是修理費，或買來賣、出租的，可以扣", artBack: "不確定，回去選",
 
     // fields
     f_doc_type: "類型", f_invoice_no: "發票號碼", f_date: "日期", f_invoice_period: "發票月份", f_seller_name: "賣方",
@@ -168,7 +168,8 @@ const I18N = {
     // /api/review refuses to file it (409): e.body.code
     dErr_missing_fields: "還沒補齊：{f}。照紙本補上才能報",
     dErr_period: "這個日期不能在這一期報。日期讀錯了就改；沒讀錯，比這一期晚的選「留到下期」，超過十年的選「這張不報」",
-    dErr_void: "電子發票平台上寫這張已經作廢，不能報，選「這張不報」。發票號碼讀錯了就改", dErrDemo: "示範模式不能改字，先按 4。",
+    dErr_void: "電子發票平台上寫這張已經作廢，不能報，選「這張不報」。發票號碼讀錯了就改", dErr_buyer: "買方統一編號不是這家客戶的，不能報。讀錯了就照紙本改；沒讀錯，選「這張不報」",
+    dErrDemo: "示範模式不能改字，先按 4。",
     dErr_zero_tax: "稅額是 0，還不能放進申報檔。紙本有印稅額就填上；真的是免稅或零稅率，選「這張不報」，另外人工輸入",
 
     // key bar
@@ -384,7 +385,7 @@ const I18N = {
     amMissing: "Not read: {f}. Fill it in from the paper.", amSum: "Net {n} plus tax {x} is {s}, not the total {t}.", amFive: "Tax {x} is not 5% of net {n}.",
     amAsk: "File these numbers anyway? If the paper itself is wrong, choose “Next period” and ask your accountant.", amBack: "Go back and correct", amGo: "File these numbers",
     ubnAsk: "If the paper is printed this way, ask your accountant first. File it with this number?", ubnGo: "File this number",
-    artTitle: "Can this tax really be claimed?", artAsk: "Entertaining, gifts and staff benefits can't be claimed, even when the company pays. Goods for resale and things the business works with can. The tax file will note that the reviewer confirmed this.", artGo: "Not a gift or treat: claim it", artAskCar: "The tax on buying a car can't be claimed. Repairs of a company car can, and so can cars a dealer buys to sell. The tax file will note that the reviewer confirmed this.", artGoCar: "A repair or for resale: claim it", artBack: "Not sure, go back",
+    artTitle: "Can this tax really be claimed?", artAsk: "Entertaining, gifts and staff benefits can't be claimed, even when the company pays. Goods for resale and things the business works with can. The tax file will note that the reviewer confirmed this.", artGo: "Not a gift or treat: claim it", artAskCar: "The tax on buying a car can't be claimed. Repairs of a company car can, and so can cars bought to sell or to rent out. The tax file will note that the reviewer confirmed this.", artGoCar: "A repair, for resale or for rent: claim it", artBack: "Not sure, go back",
 
     f_doc_type: "Type", f_invoice_no: "Invoice no.", f_date: "Date", f_invoice_period: "Invoice months", f_seller_name: "Seller",
     f_seller_ubn: "Seller tax ID", f_buyer_name: "Buyer", f_buyer_ubn: "Buyer tax ID", f_items: "Items", f_net: "Net",
@@ -423,7 +424,8 @@ const I18N = {
     gdMissing: "{n} left out: a field is missing, or you have to say why the tax can be claimed",
     dErr_missing_fields: "Not complete yet: {f}. Fill it in from the paper before this can be filed",
     dErr_period: "This date can't be filed this period. Correct it if it was read wrong; if not, choose “Next period” for a later one and “Leave it out” for one over ten years old",
-    dErr_void: "The e-invoice platform says this invoice was voided: choose “Leave it out”. Correct the number if it was read wrong", dErrDemo: "Nothing can be corrected in demo mode: press 4.",
+    dErr_void: "The e-invoice platform says this invoice was voided: choose “Leave it out”. Correct the number if it was read wrong", dErr_buyer: "The buyer's tax ID is not this client's, so this can't be filed. Correct it if it was read wrong; if not, choose “Leave it out”",
+    dErrDemo: "Nothing can be corrected in demo mode: press 4.",
     dErr_zero_tax: "The tax is 0, so this cannot be filed yet. If the paper prints a tax, type it in; if the sale is exempt or zero-rated, choose “Leave it out” and key it by hand",
 
     kMove: "move", kDecide: "decide", kOpen: "open", kGroup: "same problem together", kDecideGroup: "decide the group", kSearch: "search",
@@ -651,9 +653,9 @@ function ruleSays(e, f, lang, tr) {
       why: zh ? "要扣稅的發票，上面一定要有買方的統一編號。" : R.why };
   }
   if (e.rule_id === "TRANSPORT_TICKET" && p.kind === "air_or_sea") {
-    return { ...say(zh ? "機票或船票：看是不是國內線" : "Air or ship ticket: domestic or not?", zh ? "國內線的票價含 5% 的稅，出差用的可以扣；國際線和離島航線沒有稅可以扣。" : "A domestic fare includes 5% VAT, claimable for a business trip; an international or outlying-island fare has none.",
-      zh ? "國內線、員工出差用的，選「照這樣報」；國際線或離島航線，選「這張不報」。" : "Domestic and for a business trip: choose “File as read”. International or outlying islands: choose “Leave it out”."),
-      why: zh ? "國際運輸適用零稅率，離島航線免稅，票價裡沒有稅。" : R.why };
+    return { ...say(zh ? "機票或船票：看是不是國內線" : "Air or ship ticket: domestic or not?", zh ? "國內線的票價含 5% 的稅，去離島的也是，出差用的可以扣。國際線和從離島出發的票沒有稅可以扣。" : "A domestic fare includes 5% VAT, to an outlying island too, claimable for a business trip. An international fare, or one that departs from an outlying island, has none.",
+      zh ? "國內線、員工出差用的，選「照這樣報」；國際線或從離島出發的，選「這張不報」。" : "Domestic and for a business trip: choose “File as read”. International, or departing from an outlying island: choose “Leave it out”."),
+      why: zh ? "國際運輸適用零稅率，票價裡沒有稅；從澎湖、金門、馬祖、綠島、蘭嶼、小琉球出發的那一段免稅。" : R.why };
   }
   if (e.rule_id === "DUP_PRIOR_FILING" && e.exported_at) {
     const day = String(e.exported_at).slice(0, 10);

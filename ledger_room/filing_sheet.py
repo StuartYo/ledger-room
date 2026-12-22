@@ -27,7 +27,8 @@ RULE = {
 FIELD = {"doc_type": "憑證種類", "invoice_no": "發票號碼", "date": "日期", "invoice_period": "發票期別", "seller_name": "賣方",
          "seller_ubn": "賣方統一編號", "buyer_name": "買方", "buyer_ubn": "買方統一編號", "net": "銷售額", "tax": "稅額",
          "total": "總計", "tax_type": "課稅別", "customs_cert_no": "繳納證號碼", "items": "品項",
-         "period": "這一期可以報的日期", "void": "沒有作廢的發票"}      # export.missing_fields
+         "period": "這一期可以報的日期", "void": "沒有作廢的發票",
+         "buyer": "這家客戶的買方統一編號"}      # export.missing_fields
 # export.NOTES in Chinese. The decision (d_...) has a column of its own.
 NOTES_ZH = {
     "unread": "照片讀不到，要看紙本自己輸入",
@@ -46,7 +47,7 @@ NOTES_ZH = {
     "from_total": "紙本沒印稅額，銷售額和稅額是用總計算出來的",
     "other_tax": "收據上有稅額，要先確認它是財政部核定的「載有稅額之其他憑證」才能扣（營業稅法施行細則第 38 條第 1 項第 13 款）",
     "ticket": "交通票，稅額是總額 × 5 ÷ 105，請確認是員工出差",
-    "ticket_far": "飛機或船的票，國內線才有稅可以扣；國際線和離島航線沒有（營業稅法第 7 條第 5 款）",
+    "ticket_far": "飛機或船的票：國內線有稅可以扣，去離島的也是；國際線（營業稅法第 7 條第 5 款）和從離島出發的票沒有",
     "customs": "海關繳納證（格式 28），14 碼的繳納證號碼和稅額要自己輸入",
     "art19": "可能不能扣稅，先填代號 3；買來賣的或做生意要用到的才能扣，請客送禮和員工福利不行（營業稅法第 19 條）",
     "art19_claimed": "程式提醒過可能不能扣稅，審核的人確認過用途，改成可以扣（營業稅法第 19 條）",

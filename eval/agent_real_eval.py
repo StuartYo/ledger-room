@@ -14,7 +14,7 @@ ledger_room.agent.process with all_held=True (every voucher held for a person, a
 temperature 0, at most 6 tool calls, verification rule v3 (docs/agent.md). The current product rules: a recognised
 utility bill goes to the e-invoice platform and is neither held nor given to the agent (commit 1d7a07c).
 
-Definitions (answer key: eval/expected_private_mom.json, frozen, read only):
+Definitions (answer key: eval/expected_private_company.json, frozen, read only):
   held / sent to a person   any rule with severity hold or review on the voucher (agent.held)
   cleared                   the agent's record has status "verified": no hold or review left after the values code
                             accepted were applied and the rules ran again
@@ -33,7 +33,7 @@ Definitions (answer key: eval/expected_private_mom.json, frozen, read only):
 
 Privacy (docs/real_data.md): the output file holds aggregate counts only (aggregates_only: true) and is checked for
 file names, invoice numbers and 8-digit numbers before it is written. The per-voucher records go to
-eval/agent_real_private_mom_perdoc.json (gitignored by eval/*private_*), which stays on the host.
+eval/agent_real_private_company_perdoc.json (gitignored by eval/*private_*), which stays on the host.
 """
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-SET = "private_mom"
+SET = "private_company"
 M9, M27 = "Qwen3.5-9B-int4-ov", "Qwen3.5-27B-int4-ov"
 SIX = ["invoice_no", "date", "seller_ubn", "total", "net", "tax"]
 THREE = ["invoice_no", "date", "total"]
@@ -215,7 +215,7 @@ def build(runs, paired, meta) -> dict:
     agg = [aggregate(r, paired) for r in runs]
     diff = [k for k, v in outcome(runs[0]).items() if any(outcome(r).get(k) != v for r in runs[1:])]
     doc = {
-        "set": "real_company (private_mom on the host)", "aggregates_only": True, "synthetic": False,
+        "set": "real_company (private_company on the host)", "aggregates_only": True, "synthetic": False,
         **meta,
         "reference_before_this_run": REFERENCE,
         "result": agg[0],

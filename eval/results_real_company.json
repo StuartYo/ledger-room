@@ -1,5 +1,5 @@
 {
- "set": "real_company (private_mom on the host)",
+ "set": "real_company (private_company on the host)",
  "what": "Real petty-cash vouchers of one small Taiwanese company, used with the owner's consent. Only aggregate counts are published: no images, no company name, no tax ID, no per-voucher values.",
  "answer_key": "4 labelers read the page images only (no ledger, no OCR, no Ledger Room); frozen (sha256 prefix fcff2ca60a393f7d) before any Ledger Room read. Kept outside git.",
  "vouchers": 336,

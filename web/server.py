@@ -521,7 +521,7 @@ def carry_over_decisions(set_name: str, run_id: str, result: dict) -> int:
     """A new check of the same inbox keeps what the reviewers did on the last check they worked on: the values they typed,
     the agent fixes they rejected and their decisions. Only for the same photo (SHA-256 in both audit logs): a typed value
     only over the same machine reading, a decision only when every reading, every rule and the filing period are the same as
-    before. Each
+    before. In a new period only "leave it out" still stands: without it, a voucher a person had ruled out would be claimed. Each
     carried item is a new entry in this run's review log, naming the earlier run and who did it. A typed value that no
     longer sits on the same reading is not carried; the voucher then waits for a person. Returns the decisions carried."""
     rd = OUT / "runs"
@@ -596,7 +596,8 @@ def carry_over_decisions(set_name: str, run_id: str, result: dict) -> int:
         else:
             same = doc in now               # a line of the platform download
         client = doc.split("/")[0]          # "next period" and "file it" were said about the period of that check
-        if same and now.get(doc) == before.get(doc) and period_old.get(client) == period_new.get(client):
+        moved = period_old.get(client) != period_new.get(client)
+        if same and (d["decision"] == "exclude" if moved else now.get(doc) == before.get(doc)):
             carry("review", d, doc_id=doc, decision=d["decision"], decided_at=d.get("ts"),
                   **{k: d[k] for k in ("art19", "problems") if d.get(k) is not None})
             n += 1

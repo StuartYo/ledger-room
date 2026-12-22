@@ -54,6 +54,18 @@ def test_a_buyer_number_read_without_certainty_is_not_given_up_as_another_compan
     assert row(result(doc(buyer_ubn="00501503")))["status"] == "NOT_IN_FILE"        # read for certain: not this client's
 
 
+@pytest.mark.parametrize("decision", ["confirm", "nondeductible"])
+def test_a_buyer_number_that_is_not_the_clients_cannot_be_filed_as_it_is(web, decision):  # noqa: F811
+    """The page would count it as filed while the file left it out: it is corrected, or left out."""
+    port, out, _ = web
+    res = result(doc(buyer_ubn="00501503", prov={"buyer_ubn": "unconfirmed"}))
+    assert export.missing_fields(res) == {DOC: ["buyer"]} and row(res, decision)["status"] == "HOLD"
+    check(out, FIRST, res)
+    code, r = _post(port, "/api/review", {"run": FIRST, "doc_id": DOC, "decision": decision})
+    assert (code, r["missing"]) == (409, ["buyer"])
+    decide(port, FIRST, "exclude")
+
+
 # ---- a tax Art. 19 may forbid ----
 
 def test_the_tax_is_claimed_only_when_the_person_said_what_it_was_for(web):  # noqa: F811
@@ -92,7 +104,7 @@ def test_an_air_or_ship_ticket_waits_until_someone_has_looked_at_the_route(text,
     assert ids(res)["TRANSPORT_TICKET"]["severity"] == ("hold" if far else "warning")
     r = row(res)
     assert r["status"] == ("HOLD" if far else "READY")
-    assert ("國際線和離島航線沒有" in sheet(res, [r])[0]["備註"]) is far
+    assert ("從離島出發的票沒有" in sheet(res, [r])[0]["備註"]) is far
 
 
 # ---- dates and voided invoices ----
@@ -126,6 +138,22 @@ def test_next_period_is_said_again_in_the_next_period(web):  # noqa: F811
     assert check(out, SECOND, later) == 0               # in its own period it is an ordinary voucher again
 
 
+@pytest.mark.parametrize("day", ["2026-08-20", "2026-09-20", "2026-11-02"])
+def test_a_voucher_left_out_stays_out_in_the_next_period(web, day):  # noqa: F811
+    port, out, _ = web
+    res = result(doc(date=day))
+    check(out, FIRST, res)
+    decide(port, FIRST, "exclude")
+    later = json.loads(json.dumps(res))
+    later["clients"][0]["period"] = ["2026-11-01", "2026-12-31"]
+    later["exceptions"] = [e.to_dict() for e in rules.run_rules(corrections._rule_docs(later), {
+        k: {**v, "period": ["2026-11-01", "2026-12-31"]} for k, v in CL.items()})]
+    assert check(out, SECOND, later) == 1
+    assert _get(port, f"/api/review?run={SECOND}")[1]["decisions"][DOC]["decision"] == "exclude"
+    body = req(port, "GET", f"/api/export?run={SECOND}")[1].decode("utf-8-sig")
+    assert next(csv.DictReader(io.StringIO(body)))["status"] == "NOT_IN_FILE"
+
+
 @pytest.mark.parametrize("day", ["2026-09-03", "2026-09-14"])         # the same day and amount: a possible duplicate from the start
 def test_a_voucher_that_became_a_duplicate_is_decided_again(web, day):  # noqa: F811
     port, out, _ = web
@@ -149,6 +177,8 @@ def test_what_was_decided_on_a_platform_line_is_in_the_file(firm):  # noqa: F811
     rows = {r["doc_id"].split("/")[-1]: r for r in export.platform_rows(res)}
     assert (rows["AA00000002"]["status"], rows["AA00000006"]["status"]) == ("HOLD", "NOT_IN_FILE")
     assert rows["AA00000006"]["total"] == 6300 and "AA00000001" not in rows
+    undecided = {r["發票號碼"]: r for r in sheet(res, export.reviewed_rows(res, {}))}["AA00000006"]["備註"]
+    assert "請確認平台檔案裡這張的扣抵代號" in undecided and "先填代號 3" not in undecided       # nothing was changed there yet
     dec = {f"A/platform/{n}": {"decision": k, "user": "u"} for n, k in (("AA00000002", "exclude"), ("AA00000006", "nondeductible"))}
     text = export.reviewed_csv_text(res, dec)
     got = {r["invoice_no"]: r for r in csv.DictReader(io.StringIO(text.lstrip("﻿")))}

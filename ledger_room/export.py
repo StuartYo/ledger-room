@@ -82,7 +82,8 @@ NOTES = {
     "other_tax": ("receipt shows a tax amount: confirm it is a voucher kind the MOF allows as 載有稅額之其他憑證 before "
                   "claiming input tax (VAT Enforcement Rules Art. 38(1)(13), " + rules.ART38_URL + ")"),
     "ticket": "transport ticket, input tax = total x 5 / 105: confirm this was an employee's business trip",
-    "ticket_far": "air or ship ticket: only a domestic fare has input tax (international: zero-rated, VAT Act Art. 7(5))",
+    "ticket_far": "air or ship ticket: a domestic fare has input tax, one to an outlying island too; an international fare (zero-rated, VAT Act "
+                  "Art. 7(5)) and one that departs from an outlying island (exempt) have none",
     "customs": "customs certificate (format 28): key the 14-character 繳納證號碼 and the tax by hand",
     "art19": "Art. 19 to confirm: code 3 unless bought for resale or as a business cost",
     "art19_claimed": "Art. 19: the reviewer confirmed what it was for, so the tax is claimed",
@@ -208,7 +209,8 @@ def apply_review(r: dict, dec: dict | None, missing: list[str] | None = None) ->
         return r
     k = dec["decision"]
     r = dict(r)
-    notes = [("d_" + k, {})] + [n for n in r.get("notes") or [] if n[0] not in SETTLED]
+    settled = SETTLED | {"platform_art19"} if r.get("platform") else SETTLED
+    notes = [("d_" + k, {})] + [n for n in r.get("notes") or [] if n[0] not in settled]
     if r.get("platform"):               # changed in the platform download, so it never becomes a line to enter
         r["status"] = "NOT_IN_FILE"
         r["deduction_code_扣抵代號"] = "3" if k == "nondeductible" else ""
@@ -265,7 +267,7 @@ def platform_rows(result: dict, review: dict[str, dict] | None = None) -> list[d
         if held:
             notes.append(("resolve", {"rules": ", ".join(held)}))
         if "S19_NONDEDUCTIBLE" in ids:
-            notes.append(("art19", {}))
+            notes.append(("platform_art19", {}))
         if "FIXED_ASSET_HINT" in ids:
             notes.append(("asset", {}))
         r = {**dict.fromkeys(COLUMNS, ""), "client_id": exs[0]["client_id"], "client_ubn": clients[exs[0]["client_id"]]["ubn"],
@@ -286,7 +288,8 @@ def reviewed_rows(result: dict, review: dict[str, dict]) -> list[dict]:
 def missing_fields(result: dict) -> dict[str, list[str]]:
     """{doc_id: what is still needed} for the lines that would be filed; a line without an entry can be confirmed. Besides
     fields: "tax_type" (the tax is 0), "period" (dated after this period, or over ten years before it: Enforcement Rules
-    Art. 29) and "void" (the platform says the invoice was voided). No decision can file those as they are."""
+    Art. 29), "void" (the platform says the invoice was voided) and "buyer" (the buyer read is another company). No decision
+    can file those as they are."""
     return {r["doc_id"]: missing for r, missing in _lines(result) if missing}
 
 
@@ -368,6 +371,7 @@ def _lines(result: dict) -> list[tuple[dict, list[str]]]:
         elif buyer and buyer != c["ubn"] and buyer_unsure:
             # one digit misread is enough to make it another company's: a person looks before its tax is given up
             status, code, ded = "HOLD", "", ""
+            missing = missing + ["buyer"]
             note("buyer_unsure", v=buyer)
         elif buyer and buyer != c["ubn"]:
             status, code, ded = "NOT_IN_FILE", "", ""

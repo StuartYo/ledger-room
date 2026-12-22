@@ -59,8 +59,9 @@ function showVal(f, v, fields) {
 }
 // what a voucher still needs before it can be filed (/api/review missing); "tax_type", a tax of 0, is settled in the tax field
 const missingOf = (id) => S.review.missing?.[id] || [];
-// ("period", a date no decision can file this period, in the date field; "void" in the invoice number)
-const NEED_IN = { tax_type: "tax", period: "date", void: "invoice_no" };
+// ("period", a date no decision can file this period, in the date field; "void" in the invoice number; "buyer", another
+// company's tax ID, in the buyer field)
+const NEED_IN = { tax_type: "tax", period: "date", void: "invoice_no", buyer: "buyer_ubn" };
 const needFields = (d) => [...new Set(missingOf(d?.doc_id).map((f) => NEED_IN[f] || f))];
 // the fields this voucher asks a person to compare with the paper: missing, read once, or named by a reason that needs the photo
 const askFields = (exs, d) => new Set([...needFields(d), ...heldFields(exs), ...exs.filter((e) => needsPaper(e) && !unsureDup(e)).flatMap((e) => e.evidence_fields || [])]);
@@ -142,6 +143,7 @@ function citeLabel(c) {
   if (m && LAW_ZH[m[1]]) return `${LAW_ZH[m[1]]} 第 ${m[2]} 條`;
   if (u.includes("fia.gov.tw")) return "財政部財政資訊中心：統一編號檢查碼說明";
   if (u.includes("GL007508")) return "財政部台財稅第 800453828 號函：業務要用的小客車，修理費的稅可以扣";
+  if (u.includes("FL006113")) return "離島免徵營業稅實施注意事項第五點：從離島出發的那一段票價免稅";
   if (u.includes("GL009478")) return "營業稅電子資料申報繳稅作業要點";
   if (u.includes("data.gov.tw")) return "政府資料開放平臺：營業登記資料";
   return c.label;
@@ -1551,11 +1553,11 @@ function cancelEdit() {
 }
 // a voucher with a field missing cannot be filed: say which, and open the first one
 const needText = (need) => { const f = need.filter((x) => !NEED_IN[x]);
-  return t(need.includes("void") ? "dErr_void" : need.includes("period") ? "dErr_period" : f.length ? "dErr_missing_fields" : "dErr_zero_tax",
+  return t(need.includes("void") ? "dErr_void" : need.includes("period") ? "dErr_period" : need.includes("buyer") ? "dErr_buyer" : f.length ? "dErr_missing_fields" : "dErr_zero_tax",
     { f: f.map((x) => t("f_" + x)).join(S.lang === "zh" ? "、" : ", ") }); };
 function askMissing(need) {
   const { d, exs } = viewDoc();
-  if (S.demo) { toast(need.some((x) => ["void", "period"].includes(x)) ? needText(need) : t("dErrDemo")); return; }    // nothing can be corrected there
+  if (S.demo) { toast(need.some((x) => ["void", "period", "buyer"].includes(x)) ? needText(need) : t("dErrDemo")); return; }    // nothing can be corrected there
   startEdit(fixField(d, exs));
   if (S.editing) { S.editing.err = needText(need); renderReview(); }
 }

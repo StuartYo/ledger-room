@@ -107,6 +107,8 @@ CITE_ART38_TRANSPORT = [
 ]
 CITE_ART7_INTERNATIONAL = {"label": "VAT Act Art. 7(5): international transport is zero-rated, so its fare has no input tax to claim",
                            "url": LAW + "G0340080&flno=7"}
+CITE_ISLAND_FARE = {"label": "離島免徵營業稅實施注意事項 point 5: a fare is exempt only for the leg that departs from an outlying island "
+                             "(澎湖、金門、馬祖、綠島、蘭嶼、琉球) to the first stop in Taiwan", "url": "https://law-out.mof.gov.tw/LawContent.aspx?id=FL006113"}
 CITE_CAR_REPAIR = {"label": "MOF ruling 台財稅第800453828號 (1991-11-30): the input tax on repairs of a passenger car needed for the "
                             "business is deductible", "url": "https://law-out.mof.gov.tw/LawContent.aspx?id=GL007508"}
 CITE_ART38_CUSTOMS = [
@@ -522,7 +524,8 @@ TAXI_KW = ("計程車", "计程车", "TAXI", "車隊", "车队", "叫車", "叫�
 CUSTOMS_KW = ("代徵", "代征", "營業稅繳納證", "营业税缴纳证", "繳納證", "缴纳证")
 
 
-# Fares that may be for a journey abroad or to an outlying island: those carry no VAT, a domestic fare includes 5%.
+# Fares that may be for a journey abroad or one that departs from an outlying island: those carry no VAT. Every other domestic
+# fare, one to an outlying island included, has 5% in it.
 AIR_SEA_KW = ("航空", "登機", "登机", "機票", "机票", "BOARDINGPASS", "航班", "船票", "客輪", "客轮", "渡輪", "渡轮", "輪船", "轮船")
 
 
@@ -867,11 +870,12 @@ def run_rules(docs: list[Doc], clients: dict[str, dict], registry=None,
             out.append(Exception_(d.doc_id, d.client_id, "TRANSPORT_TICKET", "hold" if far else "warning",
                                   "Transport ticket (載有稅額之其他憑證, format code 22): input tax "
                                   + (f"NT${t:,} = NT${d.total:,} x 5 / 105" if d.total else "= total x 5 / 105 (total not read)")
-                                  + (" on a domestic route only. An international fare is zero-rated and an outlying-island fare is "
-                                     "exempt: neither has input tax to claim. Check the route on the ticket, and" if far else ".")
+                                  + (" on a domestic route only, one to an outlying island included. An international fare is zero-rated and "
+                                     "a fare that departs from an outlying island is exempt: neither has input tax to claim. Check the "
+                                     "route on the ticket, and" if far else ".")
                                   + (" confirm" if far else " Confirm") + " this was an employee's business trip; otherwise it is not "
                                   "deductible.", ["total"],
-                                  citations=RULES["TRANSPORT_TICKET"]["citations"] + [CITE_ART7_INTERNATIONAL] if far else None,
+                                  citations=RULES["TRANSPORT_TICKET"]["citations"] + [CITE_ART7_INTERNATIONAL, CITE_ISLAND_FARE] if far else None,
                                   params={"kind": "air_or_sea"} if far else None))
             if not d.seller_ubn and not d.uncertain.get("seller_ubn"):
                 out.append(Exception_(d.doc_id, d.client_id, "READ_REVIEW", "review",

@@ -5,7 +5,7 @@
 **Office software for Taiwanese bookkeeping firms (記帳業者) that checks every client voucher before the VAT return
 is filed, on one machine inside the office.** A vision-language model on an Intel GPU reads the paper vouchers, code
 checks them and the MOF e-invoice platform download against the tax rules, and a bookkeeper opens only the vouchers
-still in doubt, each with its reason and legal source. Client data never leaves the office network.
+still in doubt, each with its reason and, for the tax rules, the legal source. Client data never leaves the office network.
 
 ![The decision screen: the same voucher was handed in twice, the invoice number and the total are framed on the photo, and four one-key decisions follow](docs/img/decide_en.png)
 
@@ -29,8 +29,8 @@ documents and the files disagree.
 
 | Result | Source |
 |---|---|
-| **113 real invoices of one company: its old ledger let 15 wrong rows through, Ledger Room let 0** (10 misread, all 10 held for a person) | `eval/results_real_company.json` → `old_ledger_vs_ledger_room` |
-| **58 public real Taiwan photos, strict reading: 0 let through** (41 real_tw + 17 real_tw2, the latter a first run with its key frozen before any read) | `eval/results_real_tw_strict.json`, `eval/results_real_tw2_strict.json` |
+| **113 real invoices of one company: its old ledger let 15 wrong rows through, Ledger Room let 0** (10 misread, all 10 held for a person). Compared on the three fields that ledger keeps: invoice number, date, total. One more voucher had a wrong seller tax ID that was not held. The answer key was made from the page images, frozen before any read, and not checked by a bookkeeper | `eval/results_real_company.json` → `old_ledger_vs_ledger_room` |
+| **58 public real Taiwan photos, strict reading: 0 let through** (41 real_tw + 17 real_tw2, the latter a first run with its key frozen before any read). Labels by Claude from the images, not checked by a person | `eval/results_real_tw_strict.json`, `eval/results_real_tw2_strict.json` |
 | **Review agent, strict reading: 19 of 52 held vouchers cleared, 0 cleared wrong** (every proposal re-checked by code) | `eval/results_agent_b70_strict.json` → `summary` |
 | **9B reader + 27B agent on one card: 21.8 GB with both reading, 23.0 GB peak in the agent run (strict reading), of 32 GB** | `eval/results_one_card.json`, `eval/results_agent_b70_strict.json` → `memory_gb.peak` |
 | **3.6 s a voucher on one B70 vs 9.8 s on the host's two Xeon CPUs**, same code, same 12 documents | `eval/results_same_host_cpu_vs_b70_live.json` |
@@ -116,7 +116,7 @@ flowchart LR
 
 ## What it checks
 
-The model only reads. Every decision below is made by code in `ledger_room/rules.py`, and each exception links to its source.
+The model reads the vouchers, and suggests a category for items the keyword list does not know. Every decision below is made by code in `ledger_room/rules.py`, and each tax rule links to its source.
 
 | Rule id | What it catches | Source |
 |---|---|---|
@@ -176,7 +176,7 @@ e-invoices, utility bills, customs certificates and more) are listed in
   `LEDGER_OCR_DEVICE=CPU`; images go to the model at a long side of at most 896 px (`LEDGER_VLM_MAX_SIDE`).
 - Sources of the memory figures: `eval/results_concurrency.json` (fdinfo per reader), `eval/results_b70.json` →
   `results[...].peak_memory`, `eval/results_one_card.json`, `eval/results_agent_b70_strict.json`, `eval/reader_memory.json`.
-- Why 9B on the B70 and not the 2B: on the same 113 real invoices the 2B sends 91 to a person and lets 1 through, the 9B
+- Why 9B on the B70 and not the 2B: on the same 113 real invoices (three fields) the 2B sends 91 to a person and lets 1 through, the 9B
   sends 53 and lets 0 through; on the 336-voucher real box 36.1% against 21.5% of fields wrong
   ([details](docs/b70_measurements.md#headline-results-in-detail)). Runtime choices and the Stage II targets set before
   the B70 runs: [docs/evaluation.md](docs/evaluation.md#model-choice-and-stage-ii-targets).
@@ -261,7 +261,7 @@ company's petty-cash box of 336 vouchers, shared by its owner for this test, pub
 
 | Area | Done and measured | Next |
 |---|---|---|
-| Reading | 9B on the B70 with strict reading: 0 let through on 113 real invoices and on 58 public photos | A pilot firm's client folders, with answer keys checked by a licensed bookkeeper |
+| Reading | 9B on the B70 with strict reading: 0 let through on 113 real invoices (three fields) and on 58 public photos | A pilot firm's client folders, with answer keys checked by a licensed bookkeeper |
 | Throughput | About 1,000 vouchers an hour a card; 70 minutes on two cards with 0 restarts | An overnight batch; batching inside one reader |
 | Review agent | 19 of 52 held vouchers cleared on the B70, 0 wrong | History and platform tools on a real firm's data |
 | Filing | VAT media file and 401/403 return data file; the 401 pair passes the MOF offline checker | Form 403 through the checker; a real client's period |
