@@ -2,7 +2,7 @@
 
 All measurements in this file were taken on the organizers' host: an Intel Xeon 6787P with two Intel Arc Pro B70
 cards, the same GPU as the ASUS UGen B70. Each number is copied from the results file named next to it; a test
-(`tests/test_readme_b70.py`) fails if they differ. Summary tables: [README](../README.md#measured-on-the-organizers-intel-arc-pro-b70).
+(`tests/test_readme_b70.py`) fails if they differ. Summary tables: [README](../README.en.md#measured-on-the-organizers-intel-arc-pro-b70).
 
 ## Headline results in detail
 

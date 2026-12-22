@@ -52,7 +52,7 @@ flowchart LR
    platform download, and `ledger_room/voucher_export.py` writes the voucher list for accounting software (see
    [stage2_log.md](stage2_log.md)); the 401 pair passes the MOF offline checking program on a synthetic client, and
    nothing has been imported into accounting software yet. Every read and every exception goes into an append-only
-   JSONL log (see [Access control and the audit log](../README.md#access-control-and-the-audit-log)).
+   JSONL log (see [Access control and the audit log](../README.en.md#access-control-and-the-audit-log)).
 5. **E-invoices without OCR.** Most input vouchers already exist on the MOF e-invoice platform, and a bookkeeper the
    client has authorised can download them. `ledger_room/einvoice_platform.py` reads the platform's media filing
    download (one `<UBN>.txt` per client, 81-character records, input and sales lines) from `data/platform/<client UBN>/`,
@@ -94,7 +94,7 @@ client insists on it, that is the client's choice, and the file is imported, the
 
 ## Routing rules
 
-The six evaluated rules are in the [README](../README.md#what-it-checks). Routing rules, outside the six evaluated types (the answer keys were frozen before them), reported separately:
+The six evaluated rules are in the [README](../README.en.md#what-it-checks). Routing rules, outside the six evaluated types (the answer keys were frozen before them), reported separately:
 
 | Rule id | What it does | Source |
 |---|---|---|

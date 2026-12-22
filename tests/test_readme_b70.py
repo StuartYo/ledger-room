@@ -1,4 +1,4 @@
-"""The B70 numbers in README.md and docs/ must quote the B70 results files (no model needed).
+"""The B70 numbers in README.en.md and docs/ must quote the B70 results files (no model needed).
 
 The full tables live in docs/b70_measurements.md, docs/real_data.md and docs/evaluation.md; the README shows a summary. Every file is
 checked: a number may appear in any of them, and no stale statement may appear in any of them."""
@@ -9,7 +9,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 EV = ROOT / "eval"
-FILES = [ROOT / "README.md", ROOT / "docs" / "b70_measurements.md", ROOT / "docs" / "real_data.md",
+FILES = [ROOT / "README.en.md", ROOT / "docs" / "b70_measurements.md", ROOT / "docs" / "real_data.md",
          ROOT / "docs" / "evaluation.md"]   # evaluation.md: the Stage II targets and their B70 result
 README = "\n\n".join(p.read_text(encoding="utf-8") for p in FILES)
 
@@ -22,7 +22,7 @@ def _load(name):
 
 
 def _has(s):
-    assert s in README, f"README.md / docs do not say {s!r} (taken from the B70 results files)"
+    assert s in README, f"README.en.md / docs do not say {s!r} (taken from the B70 results files)"
 
 
 def test_stale_b70_statements_are_gone():
@@ -146,10 +146,10 @@ def test_real_company_strict_and_evidence():
 
 def test_readme_first_screen_quotes_the_results_files():
     """The README summary tables (first screen) must equal the results files they name."""
-    txt = (ROOT / "README.md").read_text(encoding="utf-8")
+    txt = (ROOT / "README.en.md").read_text(encoding="utf-8")
 
     def has(s):
-        assert s in txt, f"README.md does not say {s!r}"
+        assert s in txt, f"README.en.md does not say {s!r}"
 
     ol = _load("results_real_company.json")["old_ledger_vs_ledger_room"]
     l9 = ol["ledger_room_strict"]["Qwen3.5-9B-int4-ov"]
