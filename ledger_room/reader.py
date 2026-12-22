@@ -429,6 +429,7 @@ _UNIT_AFTER = set("份入人吋埠件項年月日號樓巷弄段之時分秒個�
 _CN_DIG = {"零": 0, "壹": 1, "貳": 2, "參": 3, "肆": 4, "伍": 5, "陸": 6, "柒": 7, "捌": 8, "玖": 9}
 _CN_UNIT = {"拾": 10, "佰": 100, "仟": 1000}
 _CN_WORDS = re.compile(r"[零壹貳參肆伍陸柒捌玖拾佰仟萬]{2,}元")
+_CN_FORM = re.compile(r"(?:[零壹貳參肆伍陸柒捌玖][拾佰仟萬])+[零壹貳參肆伍陸柒捌玖]元")
 
 
 def _fold(s: str) -> str:
@@ -440,12 +441,19 @@ def cn_words_to_int(s: str) -> int | None:
     m = _CN_WORDS.search(_fold(s))
     if not m:
         return None
+    if re.search("[拾佰仟萬]", _fold(s)[:m.start()]):
+        return None           # cut in two by a character OCR misread: what is left is a smaller amount
+    if re.search("零[拾佰仟萬]", m.group(0)):
+        # a form that prints every place (零拾零萬壹仟玖佰...): each one must be there, or a place OCR dropped is lost
+        units = re.sub("[零壹貳參肆伍陸柒捌玖]", "", m.group(0))
+        if not _CN_FORM.fullmatch(m.group(0)) or not "仟佰拾萬仟佰拾元".endswith(units):
+            return None
     total, section, digit = 0, 0, None
     for ch in m.group(0)[:-1]:
         if ch in _CN_DIG:
-            if digit is not None and _CN_DIG[ch] != 0:
+            if digit:
                 return None   # two digits in a row: not a clean amount in words
-            digit = _CN_DIG[ch] or None
+            digit = _CN_DIG[ch]
         elif ch in _CN_UNIT:
             if digit is None:
                 return None
@@ -489,6 +497,94 @@ def _row(lines: list[Line], l: Line, tol: float = 0.6, skew: float = 0.0) -> lis
     cx, cy = (l.box[0] + l.box[2]) / 2, (l.box[1] + l.box[3]) / 2
     return [o for o in lines if o is not l
             and abs((o.box[1] + o.box[3]) / 2 - cy - ((o.box[0] + o.box[2]) / 2 - cx) * skew) < tol * h]
+
+
+# the heads printed over the one-digit boxes of an amount column (OCR reads 十 as +)
+_PLACES = {"元": 0, "十": 1, "+": 1, "百": 2, "千": 3, "萬": 4}
+
+
+def _flat(l: Line, skew: float) -> tuple[float, float]:
+    """Centre of a line with the photo's tilt taken out."""
+    x, y = (l.box[0] + l.box[2]) / 2, (l.box[1] + l.box[3]) / 2
+    return x + y * skew, y - x * skew
+
+
+def amount_columns(lines: list[Line], skew: float) -> tuple[float, float, float] | None:
+    """Where the one-digit boxes are, from their printed heads (萬 千 百 十 元): x of the 元 box, box width, y of the
+    heads (tilt taken out). None unless at least three heads stand on one row at even distances."""
+    h = _line_h(lines)
+    heads = [(_PLACES[t], *_flat(l, skew)) for l in lines if (t := _fold(l.text)) in _PLACES]
+    rows = [({p: x for p, x, y2 in heads if abs(y2 - y) < 0.6 * h}, y) for _, _, y in heads]
+    row, y = max(rows, key=lambda r: len(r[0]), default=({}, 0.0))
+    if len(row) < 3:
+        return None
+    step, x0 = np.polyfit(list(row), list(row.values()), 1)
+    if step >= 0 or any(abs(x0 + step * p - x) > -0.2 * step for p, x in row.items()):
+        return None
+    return float(x0), float(-step), y
+
+
+def _boxed_digits(l: Line, place: float, w: float) -> list[tuple[float, str]]:
+    """(box, digit) for each digit of an OCR line whose digits stand one per box; OCR sometimes takes two boxes as one
+    line ('35', '$3'). [] for other text: the digits of a number written in one go are closer together than the boxes."""
+    t = _SP.sub("", l.text).rstrip(".,")
+    step = (l.box[2] - l.box[0]) / max(1, len(t)) / w
+    if not re.fullmatch(r"[NT$＄]*\d+", t) or (len(t) > 1 and step < 0.6):
+        return []
+    return [(place + step * ((len(t) - 1) / 2 - i), ch) for i, ch in enumerate(t) if ch.isdigit()]
+
+
+def join_boxed_digits(lines: list[Line], skew: float) -> tuple[list[Line], set[int]]:
+    """Amounts written one digit per box come back from OCR as one line per digit: join each row into one number.
+    A row is joined only when every box from its first digit down to 元 was read and nothing else stands in the row;
+    otherwise its digits are dropped (a row with a hole would give a shorter, wrong amount). On such a form the numbers
+    left of the boxes are quantities and unit prices: they are dropped too. Returns the lines and the joined amounts.
+    A first digit OCR missed cannot be seen here: decide_total asks for more before it accepts a joined amount."""
+    cols = amount_columns(lines, skew)
+    if cols is None:
+        return lines, set()
+    x0, w, head_y = cols
+    h = _line_h(lines)
+    below = [(l, (x0 - x) / w, y) for l in lines for x, y in [_flat(l, skew)] if y > head_y + 0.5 * h]
+    inside = sorted(((l, y, _boxed_digits(l, place, w)) for l, place, y in below if -0.5 < place < 6.5),
+                    key=lambda c: c[1])
+    rows: list[list] = []
+    for c in inside:
+        if c[2] and rows and c[1] - rows[-1][-1][1] < 0.5 * h:
+            rows[-1].append(c)
+        elif c[2]:
+            rows.append([c])
+    if not rows:
+        return lines, set()
+    drop = {id(l) for l, place, y in below if place >= 6.5 and y < rows[-1][-1][1] + 0.5 * h
+            and re.fullmatch(r"[$＄\d,.\s]+", l.text)}
+    joined, vals = {}, set()
+    for row in rows:
+        y = sum(c[1] for c in row) / len(row)
+        others = [l for l, y2, digits in inside if not digits and abs(y2 - y) < 0.5 * h
+                  and not re.fullmatch(r"[NTS$＄\s]+", l.text)]
+        ls = [l for l, _, _ in row]
+        drop |= {id(l) for l in ls + others}
+        cells = sorted((c for _, _, digits in row for c in digits), reverse=True)
+        if others or [round(p) for p, _ in cells] != list(range(len(cells)))[::-1] \
+                or any(abs(p - round(p)) > 0.35 for p, _ in cells) or (len(cells) > 1 and cells[0][1] == "0"):
+            continue
+        v = int("".join(ch for _, ch in cells))
+        vals.add(v)
+        x0s, y0s, x1s, y1s = zip(*(l.box for l in ls))
+        joined[id(ls[0])] = Line("+".join(l.id for l in ls), f"{v:,}", (min(x0s), min(y0s), max(x1s), max(y1s)),
+                                 min(l.conf for l in ls))
+    return [joined.get(id(l), l) for l in lines if id(l) in joined or id(l) not in drop], vals
+
+
+def words_amount(lines: list[Line], skew: float) -> int | None:
+    """The amount in words (大寫), its pieces put together when OCR cut the row into several boxes."""
+    words = None
+    for l in lines:
+        if "元" in _fold(l.text):
+            left = [o for o in _row(lines, l, skew=skew) if o.box[0] < l.box[0]]
+            words = cn_words_to_int("".join(o.text for o in sorted(left, key=lambda o: o.box[0]) + [l])) or words
+    return words
 
 
 def _label_of(segment: str) -> str:
@@ -562,6 +658,11 @@ def amount_tokens(lines: list[Line], payment_slip: bool = False, skew: float = 0
     return out
 
 
+def _vat(net: int) -> int:
+    """5% of net, rounded half up."""
+    return (net + 10) // 20
+
+
 def _arith_triples(vals: set[int]) -> list[tuple[int, int, int]]:
     out = []
     for n in vals:
@@ -592,6 +693,7 @@ def header_slot(lines: list[Line], toks: list[dict], skew: float = 0.0) -> tuple
 
 def amount_evidence(lines: list[Line], dtype: str | None, payment_slip: bool = False) -> dict:
     skew = estimate_skew(lines)
+    lines, boxed = join_boxed_digits(lines, skew)
     toks = amount_tokens(lines, payment_slip, skew)
     ok = [x for x in toks if x["label"] != "exclude"]
     vals = {x["v"] for x in ok}
@@ -606,14 +708,29 @@ def amount_evidence(lines: list[Line], dtype: str | None, payment_slip: bool = F
         top = lab.most_common()
         label = top[0][0] if len(top) == 1 or top[0][1] > top[1][1] else None
     weak = sorted({x["v"] for x in ok if x["label"] == "weak" and x["v"] > 0})
-    words = None
-    for l in lines:
-        w = cn_words_to_int(l.text)
-        if w:
-            words = w
+    words = words_amount(lines, skew)
     page = _fold(" ".join(l.text for l in lines))
     slot, slot_row = header_slot(lines, toks, skew) if dtype == "e_invoice" else (None, set())
     weak = weak[0] if len(weak) == 1 else None
+    nets, taxes = [[x["v"] for x in ok if x["label"] == k] for k in ("net", "tax")]
+    # A joined amount counts as net, tax or total only when another number on the page fits it: the total has the amount in
+    # words or a net under it, net and tax fit the total (or each other when there is no total). One box missed or
+    # misread fits nothing (the rounding is exact here, so NT$1 off shows too): that amount is left to the model and a
+    # person.
+    if label in boxed and label != words and not (0 in taxes and label in nets) \
+            and not any(label - n == _vat(n) for n in [*nets, *(boxed - {label})]):
+        label = None
+    tots = {label, words} - {None}
+
+    def fits(k, v):
+        if v not in boxed:
+            return True
+        if not v or (k == "net" and v in tots):              # no tax: net = total
+            return 0 in taxes and bool(tots & set(nets))
+        if tots:
+            return any((T - v == _vat(v)) if k == "net" else (v == _vat(T - v)) for T in tots)
+        return any(v == _vat(n) for n in nets) if k == "tax" else _vat(v) in taxes
+    nets, taxes = [v for v in nets if fits("net", v)], [v for v in taxes if fits("tax", v)]
     # the 總計 on the header row is one printed number, not two pieces of evidence: count it as the slot only
     if slot is not None:
         def only_on_slot_row(kind, v):
@@ -623,10 +740,11 @@ def amount_evidence(lines: list[Line], dtype: str | None, payment_slip: bool = F
         if weak == slot and only_on_slot_row("weak", slot):
             weak = None
     return {
+        "lines": lines, "boxed": boxed,
         "tokens": toks, "skew": skew, "on_page": vals, "excluded": {x["v"] for x in toks if x["label"] == "exclude"} - vals,
         "arith": arith, "arith_ambiguous": len(totals) > 1, "label": label,
         "label_conflict": bool(lab) and label is None, "weak": weak, "words": words, "slot": slot,
-        "net_label": [x["v"] for x in ok if x["label"] == "net"], "tax_label": [x["v"] for x in ok if x["label"] == "tax"],
+        "net_label": nets, "tax_label": taxes,
         "net_tax_printed": bool(NET_LABEL.search(page) or TAX_LABEL.search(page)),
     }
 
@@ -659,7 +777,10 @@ def decide_total(ev: dict, model_total: int | None, asked: int | None) -> tuple[
     if ranked:
         best, n = ranked[0]
         second = ranked[1][1] if len(ranked) > 1 else 0
-        if n >= 2 and n > second:
+        # a joined amount may have lost its first digit, and the model saw the same digits: only the arithmetic or the
+        # amount in words settles it
+        sure = best not in ev["boxed"] or best in (src.get("arith"), src.get("words"))
+        if n >= 2 and n > second and sure:
             names = sorted(k for k, v in src.items() if v == best)
             how = "model-agree-on-page" if set(names) <= {"model", "asked"} else "ocr-" + "+".join(names)
             return best, how, False, detail
@@ -940,19 +1061,16 @@ def postprocess(obj: dict, lines: list[Line], asked: str | None = None) -> tuple
         if d:
             put_box("date", next((l for dd, l in date_c if dd == d), None))
 
-    period = N.parse_period(obj.get("period"))
-    if period is None:   # fall back to a printed header in OCR
-        for l in lines:
-            p = N.parse_period(l.text)
-            if p:
-                period = p
-                put_box("invoice_period", l)
-                break
-    else:
-        for l in lines:
-            if N.parse_period(l.text) == period:
-                put_box("invoice_period", l)
-                break
+    # period: the header OCR read on the page decides; the model's is used only when OCR read none. A small model often
+    # copies the prompt's own example back ("... header such as 115年09-10月 ..."): that is not a reading.
+    said = str(obj.get("period") or "")
+    period = None if "such as" in said else N.parse_period(said)
+    printed = [(p, l) for l in lines if (p := N.parse_period(l.text))]
+    if printed:
+        if period and period not in [p for p, _ in printed]:
+            prov["invoice_period"] = "unconfirmed"
+        period, l = next((x for x in printed if x[0] == period), printed[0])
+        put_box("invoice_period", l)
 
     # items: keep model items that are on the page, add OCR rows from the item table
     items = []
@@ -985,7 +1103,7 @@ def postprocess(obj: dict, lines: list[Line], asked: str | None = None) -> tuple
     extra["total_evidence"] = detail
     if asked is not None:
         extra["total_asked_raw"] = asked
-    put_box("total", locate_amount(lines, total))
+    put_box("total", locate_amount(ev["lines"], total))
 
     note = N.clean_str(obj.get("note"))
     words = re.sub(r"[\s零壹貳贰參叁肆伍陸陆柒捌玖拾佰仟萬万元整]", "", note or "")
