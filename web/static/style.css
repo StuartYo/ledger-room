@@ -417,8 +417,9 @@ details dd b { color: var(--text); font-weight: 500; }
 .fields tr.corrected td:first-child { color: var(--text); }
 .fields tr.editing td { padding: 8px 0; }
 .fedit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.fedit input { height: 30px; flex: 1 1 96px; width: 96px; max-width: 150px; padding: 0 8px; border: 1px solid var(--hue); border-radius: var(--r-ctl); background: var(--surface); outline: 0;
+.fedit :is(input, select) { height: 30px; flex: 1 1 96px; width: 96px; max-width: 150px; padding: 0 8px; border: 1px solid var(--hue); border-radius: var(--r-ctl); background: var(--surface); outline: 0;
   box-shadow: 0 0 0 3px var(--hue-soft); font-size: 13px; }
+.fedit select { flex: 1 1 150px; max-width: none; color: inherit; font-family: inherit; }
 .fedit .btn kbd { margin-left: 2px; }
 .ferr { flex-basis: 100%; font-size: 12px; color: var(--neg); }
 .ferr:empty { display: none; }

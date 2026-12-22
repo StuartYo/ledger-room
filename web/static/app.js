@@ -27,18 +27,21 @@ const S = {
 };
 S.screen = S.page;
 const DECISIONS = ["confirm", "nondeductible", "exclude", "defer"];
+const FILES = ["confirm", "nondeductible"];           // these two put the voucher into the tax file
 const GOOD = new Set(["ocr-confirmed", "ocr-confirmed (second reader)", "snapped", "ocr-zoom", "ocr-role", "ocr", "ocr-keyword", "person", "agent-verified"]);
 // fields a person can correct on the review screen (ledger_room/corrections.py EDITABLE)
-const EDITABLE = ["invoice_no", "date", "seller_ubn", "buyer_ubn", "net", "tax", "total"];
+const EDITABLE = ["invoice_no", "date", "seller_ubn", "buyer_ubn", "net", "tax", "total", "doc_type"];
 // a field a READ_REVIEW reason sends to a person is never labelled "two sources agree", whatever its provenance:
 // otherwise the reason says "read from one source only" and the table under it says the opposite
 const heldFields = (exs) => new Set((exs || []).filter((e) => e.rule_id === "READ_REVIEW")
   .flatMap((e) => [...(e.evidence_fields || []), ...(e.evidence || []).map((v) => v.field)]));
 const provOk = (field, prov, held) => GOOD.has(prov) && !held.has(field);
 const FIELD_KEYS = ["doc_type", "invoice_no", "date", "invoice_period", "seller_name", "seller_ubn", "buyer_name", "buyer_ubn", "items", "net", "tax", "total", "note", "category"];
-const FIELD_CORE = ["invoice_no", "date", "seller_name", "seller_ubn", "buyer_ubn", "items", "net", "tax", "total"];
+const FIELD_CORE = ["invoice_no", "date", "seller_name", "seller_ubn", "buyer_ubn", "items", "net", "tax", "total", "doc_type"];
 const AMOUNT = ["net", "tax", "total"];
-const fmtVal = (f, v) => (v == null || v === "" ? t("fEmpty") : AMOUNT.includes(f) ? nt(v) : String(v));
+const fmtVal = (f, v) => (v == null || v === "" ? t("fEmpty") : AMOUNT.includes(f) ? nt(v) : f === "doc_type" ? showVal(f, v) : String(v));
+// the voucher type; a ticket or a customs certificate has its own, the reader only says "receipt" (corrections.py reading)
+const kindOf = (d) => d?.tax_voucher_kind || d?.fields?.doc_type;
 // a field as the page shows it (i18n.js goods, hant); editing and the export keep what was read
 function showVal(f, v) {
   if (v == null) return "";
@@ -48,11 +51,14 @@ function showVal(f, v) {
   if (f === "items") return goods(Array.isArray(v) ? v : v.split("; ").map((desc) => ({ desc }))).map((i) => [hant(i.desc), i.qty != null ? `× ${i.qty}` : "", i.amount != null ? nt(i.amount) : ""].filter(Boolean).join(" ")).join(S.lang === "zh" ? "；" : "; ");
   return hant(v);
 }
-// the fields this voucher asks a person to compare with the paper: read once, or named by a reason that needs the photo
-const askFields = (exs) => new Set([...heldFields(exs), ...exs.filter((e) => needsPaper(e) && !unsureDup(e)).flatMap((e) => e.evidence_fields || [])]);
+// what a voucher still needs before it can be filed (/api/review missing); "tax_type", a tax of 0, is settled in the tax field
+const missingOf = (id) => S.review.missing?.[id] || [];
+const needFields = (d) => [...new Set(missingOf(d?.doc_id).map((f) => (f === "tax_type" ? "tax" : f)))];
+// the fields this voucher asks a person to compare with the paper: missing, read once, or named by a reason that needs the photo
+const askFields = (exs, d) => new Set([...needFields(d), ...heldFields(exs), ...exs.filter((e) => needsPaper(e) && !unsureDup(e)).flatMap((e) => e.evidence_fields || [])]);
 // the one Enter opens on a voucher without a suggestion
 const fixField = (d, exs) => {
-  const can = d?.fields && !d.platform ? [...askFields(exs)].filter((f) => EDITABLE.includes(f)) : [];
+  const can = d?.fields && !d.platform ? [...askFields(exs, d)].filter((f) => EDITABLE.includes(f)) : [];
   return can.find((f) => d.fields[f] == null) || can[0];   // one that was not read comes first
 };
 
@@ -422,7 +428,7 @@ const evValue = (exs, f) => exs.flatMap((e) => e.evidence || []).find((v) => v.f
 let _items = null, _itemsKey = null;
 function items() {
   // cached until the run, the review state or the language changes (renderAll calls this many times)
-  const key = [S.runId, S.runGen, S.lang, JSON.stringify(S.review.decisions), JSON.stringify(S.review.status)].join("|");
+  const key = [S.runId, S.runGen, S.lang, JSON.stringify(S.review.decisions), JSON.stringify(S.review.status), JSON.stringify(S.review.missing)].join("|");
   if (_items && _itemsKey === key) return _items;
   const by = new Map();
   for (const e of allExceptions()) {
@@ -439,14 +445,16 @@ function items() {
     it.status = st;
     it.must = st ? st === "HOLD" : it.exs.some((e) => blocking.has(e.rule_id) || e.severity === "hold");
     it.dec = S.review.decisions?.[it.doc_id] || null;
-    it.paper = it.exs.some(needsPaper);
-    it.suggest = suggestFor(it.exs);                  // null when the paper comes first
+    // null when the paper comes first: a reason that needs it, or a field still missing on a voucher that would be filed
+    const sug = suggestFor(it.exs), fill = FILES.includes(sug) && missingOf(it.doc_id).length > 0;
+    it.paper = it.exs.some(needsPaper) || fill;
+    it.suggest = fill ? null : sug;
     const d = docById(it.doc_id), f = d?.fields || {};
     it.doc = d;
     it.inv = f.invoice_no || evValue(it.exs, "invoice_no") || null;
     it.total = f.total ?? evValue(it.exs, "total");
     it.tax = f.tax ?? evValue(it.exs, "tax");
-    it.type = f.doc_type;
+    it.type = kindOf(d);
     return it;
   });
   _itemsKey = key;
@@ -468,7 +476,7 @@ function agentItems() {
   const im = itemMap(), q = S.q.toLowerCase();
   return S.run.docs.filter((d) => agentOk(d) && !im.has(d.doc_id) && (S.client === "ALL" || d.client_id === S.client)
       && (!q || [clientName(d.client_id), d.client_id, d.doc_id, d.fields?.invoice_no].some((x) => String(x || "").toLowerCase().includes(q))))
-    .map((d) => ({ doc_id: d.doc_id, client_id: d.client_id, doc: d, agent: true, inv: d.fields?.invoice_no, total: d.fields?.total, tax: d.fields?.tax, type: d.fields?.doc_type }))
+    .map((d) => ({ doc_id: d.doc_id, client_id: d.client_id, doc: d, agent: true, inv: d.fields?.invoice_no, total: d.fields?.total, tax: d.fields?.tax, type: kindOf(d) }))
     .sort((a, b) => a.client_id.localeCompare(b.client_id) || a.doc_id.localeCompare(b.doc_id));
 }
 function sortItems(list) {
@@ -574,8 +582,10 @@ async function flush() {
       } catch (e) {
         if (e.status) {   // the server refused it: drop it, say so
           S.outbox.shift(); store.set("outbox", S.outbox);
-          toast(t("saveFail", { e: e.message }));
+          const need = e.body?.missing;
           if (o.run === S.runId) await loadReview();
+          if (need && o.run === S.runId && !S.editing) { openDoc(o.doc_id, S.view?.mode ?? "todo", true); S.view.need = need; showPhoto(); }
+          else toast(need ? needText(need) : t("saveFail", { e: e.message }));
         } else {          // no connection: try again shortly
           setTimeout(flush, 3000);
           return;
@@ -918,7 +928,10 @@ async function decideGroup(key) {
   if (!(await ask(t("gdTitle", { r: g.label }), html, t("gdGo", { n: list.length }), okWait))) return;
   const pick = $("#confirm input[name=gd]:checked")?.value;
   if (!pick) return;
-  decide(list.map((it) => it.doc_id), pick, t("toastGroup", { n: list.length, d: t("d_" + pick) }));
+  const go = FILES.includes(pick) ? list.filter((it) => !missingOf(it.doc_id).length) : list, left = list.length - go.length;
+  const more = left ? gap() + t("gdMissing", { n: left }) : "";
+  if (go.length) decide(go.map((it) => it.doc_id), pick, t("toastGroup", { n: go.length, d: t("d_" + pick) }) + (more && S.lang === "zh" ? "。" : more && ".") + more);
+  else toast(more.trim());
 }
 
 // ---------- all vouchers ----------
@@ -1024,11 +1037,11 @@ function renderReview() {
   $("#viewPos").textContent = v.ids.length > 1 && k >= 0 ? t("pos", { k: k + 1, n: v.ids.length }) : "";
   $("#viewPrev").disabled = k <= 0; $("#viewNext").disabled = k < 0 || k >= v.ids.length - 1;
   const sep = S.lang === "zh" ? "・" : " · ";
-  $("#viewMeta").textContent = d.platform ? t("einvTitle") : [DOC_TYPE[S.lang]?.[f.doc_type] || f.doc_type, f.invoice_no, f.date, f.total != null ? `${t("f_total")} ${nt(f.total)}` : ""].filter(Boolean).join(sep);
+  $("#viewMeta").textContent = d.platform ? t("einvTitle") : [showVal("doc_type", kindOf(d)), f.invoice_no, f.date, f.total != null ? `${t("f_total")} ${nt(f.total)}` : ""].filter(Boolean).join(sep);
   $("#viewFile").textContent = d.platform ? "" : fileName(docId);
 
   // why it was held: a one-line verdict per reason; reason, law, evidence and what to check fold out
-  const held = heldFields(exs), asked = it && !it.dec ? askFields(exs) : new Set();
+  const held = heldFields(exs), asked = it && !it.dec ? askFields(exs, d) : new Set();
   const corr = d.corrections || {};
   // the amber mark: only on what this voucher still needs a person to compare; a corrected field is settled
   const askMark = (x) => (asked.has(x) && !corr[x] ? `<span class="flag"><i></i>${esc(t("askPaper"))}</span>` : "");
@@ -1056,7 +1069,7 @@ function renderReview() {
   const A = d.agent, aok = agentOk(d);
   $("#viewEx").innerHTML = exs.length
     ? `<div class="lbl"><i class="sdot ${it.must ? "" : "w"}"></i>${esc(it.must ? t("whyMust") : t("whyLook"))}</div>` + exs.map(block).join("")
-      + (it.paper && !it.dec ? `<p class="paperhint">${icon("receipt", 14)}<span>${esc(asked.size ? t("paperHint") : t("paperHintDup"))}${exs.some((e) => e.rule_id === "UBN_CHECKSUM") ? gap() + esc(t("paperHintUbn")) : ""}</span></p>` : "")
+      + (it.paper && !it.dec ? `<p class="paperhint">${icon("receipt", 14)}<span>${esc(missingOf(docId).some((x) => x !== "tax_type") ? t("paperHintNeed") : asked.size ? t("paperHint") : t("paperHintDup"))}${exs.some((e) => e.rule_id === "UBN_CHECKSUM" || badCheckDigit(e)) ? gap() + esc(t("paperHintUbn")) : ""}</span></p>` : "")
     : aok ? `<div class="lbl"><i class="sdot a"></i>${esc(t("agHeldWas"))}</div><ul class="agwas">${(A.held_exceptions || []).map((e) =>
         `<li><s>${esc(ruleVerdict(e.rule_id))}</s>${(e.evidence_fields || []).length ? `<small>${esc(e.evidence_fields.map((x) => t("f_" + x)).join(S.lang === "zh" ? "、" : ", "))}</small>` : ""}</li>`).join("")}</ul>
         <div class="verdict agv">${icon("check", 16)}<span>${esc(t("agSumVerified"))}</span></div>`
@@ -1091,19 +1104,20 @@ function renderReview() {
   $("#undoOne") && ($("#undoOne").onclick = () => decide([docId], "undo", t("toastOne", { c: shortName(clientName(d.client_id)), d: t("taken") })));
 
   // what was read: the fields this voucher was held for come first, tinted
-  const key = keyFields(exs, d), top = new Set([...askFields(exs), ...key]);
+  const key = keyFields(exs, d), top = new Set([...askFields(exs, d), ...key]), need = needFields(d);
   const p = d.provenance || {};
-  const keys = (S.allFields ? FIELD_KEYS : FIELD_CORE.concat(FIELD_KEYS.filter((x) => !FIELD_CORE.includes(x) && top.has(x) && f[x] != null)))
+  // a file nobody could read has only what a person types: every field that can be typed, the type first
+  const keys = (S.allFields ? FIELD_KEYS : d.read_failed ? FIELD_KEYS.filter((x) => EDITABLE.includes(x)) : FIELD_CORE.concat(FIELD_KEYS.filter((x) => !FIELD_CORE.includes(x) && top.has(x) && f[x] != null)))
     .slice().sort((a, b) => top.has(b) - top.has(a));
   const rows = d.fields ? keys.map((x) => {
-    const val = showVal(x, f[x]), has = val !== "";
+    const val = showVal(x, x === "doc_type" ? kindOf(d) : f[x]), has = val !== "";
     const c = corr[x];
     // a value the agent proposed and code verified: changed (first reading struck through) or confirmed as read
     const acc = !c && aok && A.checks?.[x]?.accepted ? A.checks[x] : null;
     const ac = acc && String(acc.old ?? "") !== String(acc.value ?? "") ? acc : null;
     const flag = c ? `<span class="ptag" title="${esc(t("fCorrectedTip", { who: c.user || "", old: fmtVal(x, c.old) }))}">${icon("userCheck", 12)}${esc(t("fCorrected"))}</span>`
       : acc ? `<span class="ptag ag" title="${esc(t(ac ? "fAgentTip" : "fAgentTipSame", { old: fmtVal(x, acc.old), v: fmtVal(x, acc.value), ev: (acc.evidence || []).map((e) => t("agEvS_" + e)).join(S.lang === "zh" ? "、" : ", ") }))}">${icon("bot", 12)}${esc(t("fAgent"))}</span>`
-      : askMark(x);
+      : need.includes(x) && !has ? `<span class="flag"><i></i>${esc(t("fNeed"))}</span>` : askMark(x);
     // read once, but not what this voucher was held for: said in the tooltip only
     const once = has && p[x] && !provOk(x, p[x], held) && !flag ? t("readOnceTip") : "";
     const shown = has ? esc(val) : '<span class="muted">—</span>';
@@ -1111,8 +1125,11 @@ function renderReview() {
     const was = !o ? "" : o.old == null || o.old === "" ? `<span class="was none">${esc(t("fWasNone"))}</span>`
       : `<s class="was" title="${esc(t("fWas"))}">${esc(fmtVal(x, o.old))}</s>`;
     if (S.editing?.doc === docId && S.editing.field === x) {
+      const aria = esc(t("fInputAria", { f: t("f_" + x) })), types = DOC_TYPE[S.lang];
+      const box = x !== "doc_type" ? `<input class="mono" name="v" value="${esc(S.editing.value)}" aria-label="${aria}" spellcheck="false">`
+        : `<select name="v" aria-label="${aria}">${types[S.editing.value] ? "" : `<option value="" disabled selected>${esc(t("fPickType"))}</option>`}${Object.keys(types).map((k) => `<option value="${k}"${k === S.editing.value ? " selected" : ""}>${esc(types[k])}</option>`).join("")}</select>`;
       return `<tr class="editing ${top.has(x) ? "key" : ""}"><td>${esc(t("f_" + x))}</td><td><form class="fedit" data-f="${x}" autocomplete="off">
-        <input class="mono" name="v" value="${esc(S.editing.value)}" aria-label="${esc(t("fInputAria", { f: t("f_" + x) }))}" spellcheck="false">
+        ${box}
         <button class="btn sm primary" type="submit">${esc(t("fSave"))}${kbd("Enter")}</button><button class="btn sm ghost" type="button" data-cancel>${esc(t("fCancel"))}${kbd("Esc")}</button>
         <div class="ferr" role="alert">${esc(S.editing.err || "")}</div></form></td></tr>`;
     }
@@ -1127,12 +1144,16 @@ function renderReview() {
   $$("#viewFields [data-revert]").forEach((b) => (b.onclick = () => photoReady() && saveField(b.dataset.revert, null, true)));
   const fe = $("#viewFields form.fedit");
   if (fe) {
-    const inp = $("input", fe);
+    const inp = $("[name=v]", fe);
     fe.onsubmit = (ev) => { ev.preventDefault(); saveField(fe.dataset.f, inp.value); };
     $("[data-cancel]", fe).onclick = cancelEdit;
-    inp.onkeydown = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancelEdit(); } };
+    inp.onkeydown = (ev) => {
+      if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancelEdit(); }
+      // a list does not submit its form on Enter by itself
+      if (ev.key === "Enter" && inp.tagName === "SELECT" && inp.value) { ev.preventDefault(); saveField(fe.dataset.f, inp.value); }
+    };
     inp.oninput = () => { S.editing.value = inp.value; };
-    if (document.activeElement !== inp) { inp.focus(); inp.select(); }
+    if (document.activeElement !== inp) { inp.focus(); inp.select?.(); }
   }
   $("#fieldToggle").textContent = S.allFields ? t("showKey") : t("showAll");
   $("#fieldToggle").hidden = !d.fields;
@@ -1166,14 +1187,15 @@ function showPhoto() {
   const im = d.platform ? null : photo(d.image);
   v.photo = !im || (im.complete && im.naturalWidth) ? "on" : im.complete ? "fail" : "wait";
   if (im && $("#viewImg") !== im) { clearBoxes(); $("#viewImg").replaceWith(im); im.alt = d.doc_id; }
-  const on = v.photo === "on", note = $("#photoNote");
+  const on = v.photo === "on", note = $("#photoNote"), unread = v.photo === "fail" && !!d.read_failed;
   $("#paper").hidden = !im || !on;
-  $("#viewDecide").classList.toggle("wait", !on);
+  $("#viewDecide").classList.toggle("wait", !on && !unread);
   note.hidden = on;
   note.innerHTML = on ? "" : v.photo === "wait" ? `<p class="soon">${esc(t("photoLoading"))}</p>`
-    : `${icon("alert", 28)}<b>${esc(t("photoFail"))}</b><button class="btn ghost" id="photoRetry">${icon("refresh", 15)}<span>${esc(t("photoRetry"))}</span></button><p>${esc(t("photoFailHelp"))}</p>`;
+    : `${icon("alert", 28)}<b>${esc(t("photoFail"))}</b><button class="btn ghost" id="photoRetry">${icon("refresh", 15)}<span>${esc(t("photoRetry"))}</span></button><p>${esc(t(unread ? "photoFailUnread" : "photoFailHelp"))}</p>`;
   if (v.photo === "fail") $("#photoRetry").onclick = () => { photos.delete(d.image); showPhoto(); };
   dropBoxes(d.doc_id);
+  if (v.need && (on || unread)) { const n = v.need; v.need = null; askMissing(n); }
   if (!im || !on) return;
   layoutPaper();
   drawBoxes(d, exs, keyFields(exs, d));
@@ -1184,8 +1206,9 @@ function showPhoto() {
   if (next?.image) photo(next.image);
   askBoxes(v, next?.doc_id);
 }
+// a file nobody can open has no photo to wait for: a person types it in from the paper in hand
 function photoReady() {
-  if (S.view?.photo === "on") return true;
+  if (S.view?.photo === "on" || (S.view?.photo === "fail" && viewDoc().d.read_failed)) return true;
   toast(t("photoWait"));
   return false;
 }
@@ -1437,7 +1460,7 @@ function startEdit(field) {
   if (S.demo) { toast(t("demoNoEdit")); return; }
   const { d } = viewDoc();
   if (!d?.fields || d.platform || !EDITABLE.includes(field)) return;
-  const v = d.fields[field];
+  const v = field === "doc_type" ? kindOf(d) : d.fields[field];
   S.editing = { doc: d.doc_id, field, value: v == null ? "" : AMOUNT.includes(field) ? Number(v).toLocaleString("en-US") : String(v), err: "" };
   renderReview();
 }
@@ -1446,10 +1469,19 @@ function cancelEdit() {
   S.editing = null; renderReview();
   if (f) $(`#viewFields [data-edit="${f}"]`)?.focus();
 }
+// a voucher with a field missing cannot be filed: say which, and open the first one
+const needText = (need) => t(need.every((f) => f === "tax_type") ? "dErr_zero_tax" : "dErr_missing_fields",
+  { f: need.filter((f) => f !== "tax_type").map((f) => t("f_" + f)).join(S.lang === "zh" ? "、" : ", ") });
+function askMissing(need) {
+  const { d, exs } = viewDoc();
+  if (S.demo) { toast(needText(need)); return; }          // nothing can be corrected there
+  startEdit(fixField(d, exs));
+  if (S.editing) { S.editing.err = needText(need); renderReview(); }
+}
 async function saveField(field, value, revert) {
   const { d } = viewDoc();
   if (!d || !S.runId) return;
-  const before = d.fields[field];
+  const before = field === "doc_type" ? kindOf(d) : d.fields[field], missed = needFields(d).includes(field);
   let r;
   try {
     r = await post("api/correct", revert ? { run: S.runId, doc_id: d.doc_id, field, revert: true } : { run: S.runId, doc_id: d.doc_id, field, value });
@@ -1464,7 +1496,10 @@ async function saveField(field, value, revert) {
   await loadRun(S.runId);
   const label = t("f_" + field);
   toast(revert ? t("fReverted", { f: label, v: fmtVal(field, r.value) }) : t("fSaved", { f: label, v: fmtVal(field, r.value) }), undoLast);
-  $(`#viewFields [data-edit="${field}"]`)?.focus();
+  // one missing field filled in: on to the next one, so a voucher nobody could read is typed in one go
+  const now = S.view?.docId === d.doc_id && viewDoc(), next = missed && now && needFields(now.d).length ? fixField(now.d, now.exs) : null;
+  if (next && next !== field) startEdit(next);
+  else $(`#viewFields [data-edit="${field}"]`)?.focus();
 }
 
 function toggleFields() { S.allFields = !S.allFields; renderReview(); }
@@ -1473,8 +1508,10 @@ async function decideInViewer(dec) {
   if (!v) return;
   const it = itemMap().get(v.docId);
   if (!it || it.dec || !photoReady()) return;
+  const need = FILES.includes(dec) ? missingOf(v.docId) : [];
+  if (need.length) { askMissing(need); return; }
   // amounts that do not add up go into the tax file only after one more question; the safe answer has the focus
-  const off = ["confirm", "nondeductible"].includes(dec) && it.exs.find((e) => e.rule_id === "AMOUNT_MISMATCH");
+  const off = FILES.includes(dec) && it.exs.find((e) => e.rule_id === "AMOUNT_MISMATCH");
   if (off && !(await ask(says(off).v, `<p>${esc(says(off).line)}</p><p>${esc(t("amAsk"))}</p>`, t("amGo"), () => $("#cfCancel").focus(), t("amBack")))) {
     startEdit(fixField(viewDoc().d, it.exs));
     return;
@@ -1697,7 +1734,8 @@ function exportCounts() {
     const d = decided[doc]?.decision;
     if (d === "exclude") c.exclude++;
     else if (d === "defer") c.defer++;
-    else if (st === "NOT_IN_FILE" || (d && docById(doc)?.read_failed)) c.notin++;   // no input line, whatever was decided (export.py apply_review)
+    else if (st === "NOT_IN_FILE") c.notin++;                                       // no input line, whatever was decided
+    else if (d && missingOf(doc).length) c.hold++;                                  // export.py apply_review
     else if (d === "nondeductible") { c.ready++; c.nonded++; }
     else if (d === "confirm" || st === "READY") c.ready++;
     else if (st === "HOLD") c.hold++;

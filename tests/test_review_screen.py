@@ -248,14 +248,15 @@ def test_every_text_the_page_asks_for_exists_in_both_languages():
 
 
 def test_the_counts_before_and_after_an_export_match_the_file():
-    """export.py apply_review: a receipt or an unread voucher has no input line, whatever a person decides on it."""
+    """export.py apply_review: a receipt has no input line, and a voucher with a field missing stays on hold, whatever a
+    person decides on it."""
     r = run(r"""
       start([["a", ["DUP_CROSS_MONTH"], {}], ["b", ["OVER_LIMIT"], {}], ["c", ["OVER_LIMIT"], {}], ["d", ["READ_FAILED"], {}], ["e", [], {}], ["f", ["DUP_CROSS_MONTH"], {}]]);
-      S.run.docs[3].read_failed = true;
+      S.review.missing = { d: ["doc_type", "date"] };
       S.review.status = { a: "HOLD", b: "NOT_IN_FILE", c: "NOT_IN_FILE", d: "HOLD", e: "READY", f: "HOLD" };
       S.review.decisions = Object.fromEntries(Object.entries({ a: "confirm", b: "confirm", c: "nondeductible", d: "confirm", f: "nondeductible" }).map(([k, v]) => [k, { decision: v }]));
       return page("exportCounts()");""")
-    assert r == {"ready": 3, "nonded": 1, "exclude": 0, "defer": 0, "notin": 3, "hold": 0}
+    assert r == {"ready": 3, "nonded": 1, "exclude": 0, "defer": 0, "notin": 2, "hold": 1}
 
 
 def test_english_after_the_number_one():
@@ -278,3 +279,153 @@ def test_an_amount_that_was_not_read_is_not_taken_for_zero():
       return { ...out, opens: S.editing?.field };""")
     assert r == {"a": ["有金額沒讀到", "銷售額和稅額沒讀到，照紙本填上。"], "b": "稅額沒讀到，照紙本填上。",
                  "c": "稅額 80 不是銷售額 1,000 的 5%。", "opens": "tax"}
+
+
+# ---- a voucher with a field missing cannot be filed: say which, and open it ----
+
+FIELDS = r"""
+const rows = () => document.querySelector("#viewFields").innerHTML.split("<tr").slice(1).map((x) => x.replace(/<svg.*?<\/svg>/gs, "").replace(/^[^>]*>/, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+"""
+
+
+def test_filing_with_a_field_missing_opens_the_first_of_them():
+    r = run(FIELDS + r"""
+      const press = async (missing, fields, k) => {
+        start([["a", ["OVER_LIMIT"], fields]]); S.editing = null; S.review.missing = { a: missing };
+        page("renderAll()"); page("openDoc")("a", "todo"); load();
+        const seen = { hint: document.querySelector("#viewEx").innerHTML, buttons: document.querySelector("#viewDecide").innerHTML, rows: rows() };
+        key(k); await tick();
+        return { ...seen, decided: decided(), field: S.editing?.field ?? null, err: S.editing?.err ?? null };
+      };
+      return [await press(["date", "seller_ubn"], { date: null, seller_ubn: null }, "1"), await press(["date"], { date: null }, "2"),
+        await press(["tax_type"], { tax: 0 }, "1"), await press(["date"], { date: null }, "3"), await press(["date"], { date: null }, "Enter")];""")
+    file, nontax, zero, out, enter = r
+    assert file["decided"] == {} and file["field"] == "date"
+    assert "日期、賣方統一編號" in file["err"] and "才能放進申報檔" in file["err"]
+    assert "sugg" not in file["buttons"]                    # nothing to suggest while a field is missing
+    marked = [x for x in file["rows"] if "還缺這一格" in x]
+    assert len(marked) == 2 and marked[0].startswith("日期") and marked[1].startswith("賣方統一編號")
+    assert file["rows"][:2] == marked                       # what is missing comes first
+    assert "照紙本填上，才能放進申報檔" in file["hint"]
+    assert nontax["decided"] == {} and nontax["field"] == "date"
+    assert zero["decided"] == {} and zero["field"] == "tax" and "稅額是 0，還不能放進申報檔" in zero["err"]
+    assert out["decided"] == {"a": "exclude"}               # not filed: nothing has to be filled in
+    assert enter["decided"] == {} and enter["field"] == "date"
+
+
+def test_a_refusal_from_the_server_goes_back_to_the_voucher_and_opens_the_field():
+    """Another person cleared a field in the meantime: this page still thought nothing was missing."""
+    r = run(r"""
+      start([["a", ["OVER_LIMIT"], {}], ["b", ["OVER_LIMIT"], {}]]);
+      const after = { ...S.review, decisions: {}, missing: { a: ["date"] } };
+      ctx.fetch = async (url, o) => (o?.method === "POST"
+        ? { ok: false, status: 409, json: async () => ({ error: "still missing: date", missing: ["date"], code: "missing_fields" }) }
+        : url.startsWith("api/review") ? { ok: true, status: 200, json: async () => after } : new Promise(() => {}));
+      S.run.docs[0].fields.date = null;
+      page("openDoc")("a", "todo"); load(); key("1");
+      for (let i = 0; i < 20; i++) await tick();
+      const back = { doc: S.view.docId, decided: decided(), outbox: S.outbox.length };
+      load();
+      return { ...back, field: S.editing?.field, err: S.editing?.err };""")
+    assert r["doc"] == "a" and r["decided"] == {} and r["outbox"] == 0
+    assert r["field"] == "date" and "日期" in r["err"]
+
+
+def test_a_group_decision_to_file_leaves_out_a_voucher_with_a_field_missing():
+    r = run(r"""
+      start([["a", ["DUP_CROSS_MONTH"], {}], ["b", ["DUP_CROSS_MONTH"], {}]], { group: true });
+      S.review.missing = { b: ["date"] }; page("renderAll()");
+      const q = document.querySelector.bind(document), pick = async (v) => {
+        document.querySelector = (s) => (s === "#confirm input[name=gd]:checked" ? { value: v } : q(s));
+        const p = page("decideGroup")(page("groups()")[0].key); q("#confirm").close("ok"); await p;
+        document.querySelector = q; return { decided: decided(), toast: q("#toast").innerHTML };
+      };
+      const file = await pick("confirm"); page("undoLast()"); S.review.decisions = {}; page("renderAll()");
+      return [file, await pick("exclude")];""")
+    file, out = r
+    assert file["decided"] == {"a": "confirm"} and "1 張還缺欄位，沒有一起決定" in file["toast"]
+    assert out["decided"] == {"a": "exclude", "b": "exclude"}
+
+
+# ---- the voucher type ----
+
+def test_the_type_is_the_tickets_own_and_can_be_corrected():
+    r = run(FIELDS + r"""
+      start([["a", ["OVER_LIMIT"], { doc_type: "receipt", invoice_no: null }]]);
+      S.run.docs[0].tax_voucher_kind = "transport_ticket"; S.runGen = 9; page("renderAll()");
+      const list = document.querySelector("#queueBody").innerHTML + [...els].map(([k, v]) => k + v.innerHTML).join("");
+      page("openDoc")("a", "todo"); load();
+      const meta = document.querySelector("#viewMeta").textContent, row = rows().find((x) => x.startsWith("類型"));
+      page("startEdit")("doc_type");
+      const form = document.querySelector("#viewFields").innerHTML, was = S.editing.value;
+      const sent = [];
+      ctx.fetch = async (url, o) => { sent.push(JSON.parse(o.body)); return { ok: false, status: 400, json: async () => ({ error: "x", code: "voucher_no" }) }; };
+      await page("saveField")("invoice_no", "123456789012");
+      return { list: list.includes("交通票"), meta, row, was, form, sent, err: S.editing.err };""")
+    assert r["list"] and r["meta"].startswith("交通票") and r["row"] == "類型 交通票"
+    assert r["was"] == "transport_ticket" and "<select" in r["form"]
+    assert 'value="transport_ticket" selected' in r["form"] and r["form"].count("<option") == 6 and "海關代徵營業稅繳納證" in r["form"]
+    assert "票號最多 10 個" in r["err"]
+
+
+UNREAD = r"""
+const unread = (reason, missing, fields = {}) => {
+  start([["a", [{ rule_id: "READ_REVIEW", reason, message: "This file could not be read" }], {}]]);
+  const d = S.run.docs[0]; d.fields = fields; d.read_failed = { reason, detail: "" }; S.review.missing = { a: missing };
+  S.runGen = (S.runGen || 0) + 1; page("renderAll()"); page("openDoc")("a", "todo");
+};
+const NEED = ["doc_type", "invoice_no", "date", "seller_ubn", "buyer_ubn", "net", "tax", "total"];
+"""
+
+
+def test_a_voucher_nobody_could_read_can_be_typed_in_the_type_first():
+    r = run(FIELDS + UNREAD + r"""
+      unread("damaged", NEED);
+      fail();                                               // the photo of a damaged file never comes
+      const note = document.querySelector("#photoNote").innerHTML, wait = document.querySelector("#viewDecide").classList.contains("wait");
+      const out = { why: document.querySelector("#viewEx").innerHTML, rows: rows(), note, wait };
+      key("Enter"); out.first = S.editing?.field ?? null;
+      // the type is saved: the next field that is missing opens by itself
+      const d = S.run.docs[0];
+      ctx.fetch = async (url, o) => ({ ok: true, status: 200, json: async () => (o?.method === "POST" ? { ok: true, changed: true, value: "receipt" }
+        : url.startsWith("api/result") ? { ...S.run, docs: [{ ...d, fields: { doc_type: "receipt" } }] } : { ...S.review, missing: { a: ["date", "total"] } }) });
+      await page("saveField")("doc_type", "receipt");
+      return { ...out, next: S.editing?.field ?? null };""")
+    assert "這張讀不到" in r["why"] and "檔案壞了，或還沒複製完" in r["why"]
+    assert [x.split(" ")[0] for x in r["rows"]] == ["類型", "發票號碼", "日期", "賣方統一編號", "買方統一編號", "銷售額", "稅額", "總計"]
+    assert all("還缺這一格" in x for x in r["rows"])
+    assert "照手上的紙本" in r["note"] and r["wait"] is False
+    assert r["first"] == "doc_type" and r["next"] == "date"
+
+
+def test_an_unread_voucher_without_a_known_reason_still_says_so_in_words():
+    r = run(UNREAD + r"""
+      unread("read_error", NEED); const why = document.querySelector("#viewEx").innerHTML;
+      return { why };""")
+    assert "這張讀不到" in r["why"] and "read_error" not in r["why"] and "unreadWhy_" not in r["why"]
+
+
+# ---- reasons that were said too generally ----
+
+def test_a_tax_id_that_fails_its_check_digit_says_so_on_a_read_review():
+    """The rule engine's own exception, so the page keeps recognising it when that sentence changes."""
+    from datetime import date
+
+    from ledger_room.rules import Doc, run_rules
+    d = Doc("a", "C1", "2026-09", doc_type="triplicate_invoice", invoice_no="AB12345678", date=date(2026, 9, 5), seller_ubn="12345678",
+            buyer_ubn="04595257", net=1000, tax=50, total=1050, uncertain={"seller_ubn": "one source"})
+    exs = [e.to_dict() for e in run_rules([d], {"C1": {"id": "C1", "ubn": "04595257", "period": ["2026-09-01", "2026-10-31"]}}) if e.rule_id == "READ_REVIEW"]
+    assert len(exs) == 1
+    for lang, verdict, no in (("zh", "統一編號可能不對", "賣方統一編號 12345678"), ("en", "Tax ID may be wrong", "Seller tax ID 12345678")):
+        r = says("READ_REVIEW", fields='{ seller_ubn: "12345678" }', more=json.dumps(exs[0]), lang=lang)
+        assert r["v"] == verdict and no in r["line"], r
+    assert "先問記帳士" in says("READ_REVIEW", fields='{ seller_ubn: "12345678" }', more=json.dumps(exs[0]))["check"]
+    assert says("READ_REVIEW", more='{ evidence_fields: ["date"], message: "Date read from one source only" }')["v"] == "有欄位要對照紙本"
+
+
+def test_an_earlier_export_is_not_called_a_filing():
+    filed, exported = says("DUP_PRIOR_FILING"), says("DUP_PRIOR_FILING", more='{ exported_at: "2026-11-02T03:04:05+00:00" }')
+    for r in (filed, exported):
+        assert r["v"] == "以前報過或匯出過"
+        assert "真的報過" in r["check"] and "這張不報" in r["check"] and "照這樣報" in r["check"]
+    assert "line" not in filed and "2026-11-02" in exported["line"] and "不一定真的報了" in exported["line"]

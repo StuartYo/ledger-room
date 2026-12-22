@@ -117,6 +117,7 @@ const I18N = {
     askPaper: "請看紙本確認", readOnceTip: "兩種讀法只有一種讀到這個字",
     zoomIn: "放大", zoomOut: "縮小", fit: "符合視窗", openOriginal: "開原圖", back: "回到清單", prev: "上一張", next: "下一張",
     photoLoading: "照片載入中", photoFail: "照片沒有載入", photoRetry: "再試一次", photoWait: "等照片出來再決定", photoFailHelp: "還是不行，就換一張照片放回資料夾，再重新檢查。",
+    photoFailUnread: "這個檔案打不開，所以沒有照片。可以照手上的紙本把右邊填上，或把檔案修好再檢查一次。",
     stakeTax: "稅額 {t}", stakeSame: "同一張：{d}",
     viewNone: "這張沒問題。", viewNotRun: "這張還沒檢查。", notRead: "還沒讀。",
     einvTitle: "電子發票・從財政部平台下載",
@@ -134,6 +135,7 @@ const I18N = {
     // decisions: toasts, group decisions
     toastOne: "{c}：{d}", toastGroup: "{n} 張決定為「{d}」", toastUndone: "已復原 {n} 張", undo: "復原", taken: "已收回決定",
     paperHint: "先看左邊照片。右邊的字讀錯了，點一下就能改。",
+    paperHintNeed: "標「還缺這一格」的，照紙本填上，才能放進申報檔。",
     paperHintUbn: "如果紙本上的統一編號就是錯的，先問記帳士再決定。",
     paperHintDup: "先看兩張照片是不是同一張。是同一張，就留一張，另一張選「這張不報」；真的買了兩次，選「照這樣報」。",
     sugTag: "建議", sugTip: "依這個問題，記帳士通常會這樣決定；要不要照做由你決定",
@@ -142,7 +144,7 @@ const I18N = {
     fEditTip: "讀錯了？點一下改（或按 C）", fSave: "儲存", fCancel: "取消", fRevert: "還原",
     fCorrected: "人改過", fCorrectedTip: "{who} 對照紙本改的・原本讀到 {old}", fWas: "原本讀到", fWasNone: "原本沒讀到",
     fSaved: "{f}改成 {v}・已重新檢查", fReverted: "{f}還原成讀到的 {v}", fSame: "跟原本一樣，沒有改",
-    fEmpty: "（空白）", fInputAria: "改{f}",
+    fEmpty: "（空白）", fInputAria: "改{f}", fNeed: "還缺這一格", fPickType: "請選類型",
     fErr_amount: "金額要是整數，例如 4652 或 4,652", fErr_invoice_no: "發票號碼是 2 個英文字母加 8 個數字，例如 AB12345678",
     fErr_ubn: "統一編號是 8 個數字", fErr_date: "日期寫成 2026-09-14 或 115/09/14", fErr_field: "這一欄不能在這裡改",
     fErr_doc_type: "類型請從清單裡選", fErr_voucher_no: "票號最多 10 個英文字母或數字", fErr_customs_no: "繳納證號碼是 14 個英文字母或數字",
@@ -159,8 +161,9 @@ const I18N = {
     gdTitle: "整組決定：{r}", gdBody: "這一組有 {n} 張還沒決定。每一張都會用你的名字寫進紀錄，按「復原」可以收回。",
     gdPaper: "這一組另外有 {n} 張要看紙本，不能整組決定，請一張一張看。", gdOnlyPaper: "這一組要看紙本，不能整組決定，請一張一張看。",
     gdPick: "全部決定為", gdGo: "決定這 {n} 張", gdMore: "還有 {n} 張", saveFail: "這個決定沒有存進去：{e}",
-    // /api/review refuses "checked OK" (409): e.body.code
-    dErr_missing_fields: "還缺{f}。先照紙本補上，才能選「照這樣報」",
+    gdMissing: "另外 {n} 張還缺欄位，沒有一起決定",
+    // /api/review refuses to file it (409): e.body.code
+    dErr_missing_fields: "還沒補齊：{f}。照紙本補上，才能放進申報檔",
     dErr_zero_tax: "稅額是 0，還不能放進申報檔。紙本有印稅額就填上；真的是免稅或零稅率，選「這張不報」，另外人工輸入",
 
     // key bar
@@ -367,6 +370,7 @@ const I18N = {
     askPaper: "Check the paper", readOnceTip: "Only one of the two readings found this",
     zoomIn: "Zoom in", zoomOut: "Zoom out", fit: "Fit", openOriginal: "Open original", back: "Back to the list", prev: "Previous", next: "Next",
     photoLoading: "Loading the photo", photoFail: "The photo did not load", photoRetry: "Try again", photoWait: "Wait for the photo, then decide", photoFailHelp: "If it still fails, put a new photo in the folder and check again.",
+    photoFailUnread: "This file cannot be opened, so there is no photo. Type the fields on the right from the paper, or repair the file and check again.",
     stakeTax: "tax {t}", stakeSame: "same as {d}",
     viewNone: "No problem on this voucher.", viewNotRun: "This voucher is not checked yet.", notRead: "Not read yet.",
     einvTitle: "E-invoice · from the Ministry of Finance platform",
@@ -381,6 +385,7 @@ const I18N = {
 
     toastOne: "{c}: {d}", toastGroup: "{n} vouchers decided: {d}", toastUndone: "Undone: {n}", undo: "Undo", taken: "decision taken back",
     paperHint: "Look at the photo on the left first. If something on the right was read wrong, click it to correct it.",
+    paperHintNeed: "Fill in what is marked “Still missing” from the paper before this can be filed.",
     paperHintUbn: "If the tax ID is wrong on the paper itself, ask your accountant before you decide.",
     paperHintDup: "First see whether the two photos show the same voucher. If so, keep one and choose “Leave it out” for the other; if it really was bought twice, choose “File as read”.",
     sugTag: "Suggested", sugTip: "What an accountant usually decides for this problem; the decision is yours",
@@ -388,7 +393,7 @@ const I18N = {
     fEditTip: "Read wrong? Click to correct (or press C)", fSave: "Save", fCancel: "Cancel", fRevert: "Restore",
     fCorrected: "Corrected", fCorrectedTip: "Corrected from the paper by {who} · read {old}", fWas: "Read", fWasNone: "not read",
     fSaved: "{f} changed to {v} · checked again", fReverted: "{f} restored to the reading {v}", fSame: "Same as before: nothing changed",
-    fEmpty: "(blank)", fInputAria: "Correct {f}",
+    fEmpty: "(blank)", fInputAria: "Correct {f}", fNeed: "Still missing", fPickType: "Choose a type",
     fErr_amount: "An amount is a whole number, e.g. 4652 or 4,652", fErr_invoice_no: "An invoice number is 2 letters and 8 digits, e.g. AB12345678",
     fErr_ubn: "A tax ID is 8 digits", fErr_date: "Write the date as 2026-09-14 or 115/09/14", fErr_field: "This field cannot be corrected here",
     fErr_doc_type: "Choose a type from the list", fErr_voucher_no: "A ticket or receipt number is up to 10 letters or digits",
@@ -406,7 +411,8 @@ const I18N = {
     gdTitle: "Decide the group: {r}", gdBody: "{n} vouchers to decide in this group. Each one goes into the log under your name; Undo takes them back.",
     gdPaper: "{n} more can't be decided as a group: look at the paper for each one.", gdOnlyPaper: "This group needs the paper. It can't be decided as a group; look at them one by one.",
     gdPick: "Decision for all of them", gdGo: "Decide {n} vouchers", gdMore: "and {n} more", saveFail: "This decision was not saved: {e}",
-    dErr_missing_fields: "Still missing: {f}. Fill it in from the paper before choosing “File as read”",
+    gdMissing: "{n} left out: a field is still missing",
+    dErr_missing_fields: "Not complete yet: {f}. Fill it in from the paper before this can be filed",
     dErr_zero_tax: "The tax is 0, so this cannot be filed yet. If the paper prints a tax, type it in; if the sale is exempt or zero-rated, choose “Leave it out” and key it by hand",
 
     kMove: "move", kDecide: "decide", kOpen: "open", kGroup: "same problem together", kDecideGroup: "decide the group", kSearch: "search",
@@ -575,8 +581,8 @@ const RULES_TEXT = {
     zh: { v: "電子發票裡已經有這張", why: "平台下載的電子發票裡已經有這張，不用再報一次。", check: "選「這張不報」。" },
     en: { v: "Already among the e-invoices", check: "Choose “Leave it out”." } },
   DUP_PRIOR_FILING: {
-    zh: { v: "以前已經報過", why: "這張在之前的申報裡已經扣過稅。", check: "選「這張不報」。" },
-    en: { v: "Already filed before", check: "Choose “Leave it out”." } },
+    zh: { v: "以前報過或匯出過", why: "這張在以前的申報裡，或在以前從這個程式匯出的檔案裡。同一張的稅不能扣兩次。", check: "真的報過了，選「這張不報」；上次只是匯出、沒有拿去報，選「照這樣報」。" },
+    en: { v: "Already filed or exported before", check: "If it was filed, choose “Leave it out”. If it was only exported and never filed, choose “File as read”." } },
   PLATFORM_AMOUNT_DIFF: {
     zh: { v: "照片和電子發票的金額不同", why: "照片上的金額，和平台下載的電子發票不一樣。", check: "跟照片對一次，看哪邊才對。" },
     en: { v: "Photo and e-invoice amounts differ", check: "Compare with the photo to see which one is right." } },
@@ -609,6 +615,21 @@ function ruleSays(e, f, lang, tr) {
     if (!gone.length) return say(null, amountSays(f, tr));
     return { ...say(zh ? "有金額沒讀到" : "An amount was not read", tr("amMissing", { f: gone.join(zh ? "和" : ", ") }), zh ? "照紙本把沒讀到的金額填上。" : "Fill in the missing amount from the paper."),
       why: zh ? "少了銷售額或稅額，就不知道可以扣多少稅。" : R.why };
+  }
+  if (e.rule_id === "READ_REVIEW" && e.reason) {
+    const line = I18N[lang]["unreadWhy_" + e.reason], fix = I18N[lang]["unreadFix_" + e.reason];
+    return { ...say(zh ? "這張讀不到" : "This file could not be read", line ? line + (zh ? "。" : ".") : zh ? "檔案打不開，或讀到一半出錯。" : "It did not open, or reading it failed.",
+      (zh ? "照手上的紙本把欄位填上，先選類型。或把檔案修好再檢查一次" : "Type the fields in from the paper, the type first. Or repair the file and check again") + (fix ? (zh ? "：" : ": ") + fix : zh ? "。" : ".")),
+      why: zh ? "整張都沒有讀到，程式不知道上面寫什麼。" : R.why };
+  }
+  if (badCheckDigit(e)) {
+    const k = e.evidence_fields[0], U = RULES_TEXT.UBN_CHECKSUM[lang];
+    return { ...say(zh ? "統一編號可能不對" : "Tax ID may be wrong", zh ? `${tr("f_" + k)} ${f[k] || ""} 不合統一編號的編碼規則。` : `${tr("f_" + k)} ${f[k] || ""} does not follow the tax ID check-digit rule.`, U.check),
+      why: zh ? "可能讀錯，也可能紙本就印錯；程式也沒有把握這幾個數字讀對了。" : R.why };
+  }
+  if (e.rule_id === "DUP_PRIOR_FILING" && e.exported_at) {
+    const day = String(e.exported_at).slice(0, 10);
+    return say(null, zh ? `${day} 從這個程式匯出過，不一定真的報了。` : `Exported from this program on ${day}; it may not have been filed.`);
   }
   if (e.rule_id === "OVER_LIMIT" && p.limit != null && f.total != null) {
     return say(null, zh ? `${kind || "這張"} ${money(f.total)} 元，超過這家客戶設定的上限 ${money(p.limit)} 元。`
@@ -658,6 +679,8 @@ const SUGGEST = {
 };
 // the printed months and the date of one invoice disagree: one of the two was read wrong (rules.py, kind "label")
 const periodLabel = (e) => e.rule_id === "PERIOD_MISMATCH" && (e.evidence_fields || []).includes("invoice_period");
+// one reading only, and its check digit is wrong too (rules.py run_rules, 1.): the message is the one place that says so
+const badCheckDigit = (e) => e.rule_id === "READ_REVIEW" && /check digit is wrong/.test(e.message || "");
 const needsPaper = (e) => PAPER_FIRST.has(e.rule_id) || unsureDup(e) || periodLabel(e);
 // a date after the filing period goes to the next one; an earlier date can still be claimed now (Art. 29)
 const suggestFor = (exs) => (exs.some(needsPaper) ? null
