@@ -352,7 +352,9 @@ def interrupted_runs(set_name: str) -> list[dict]:
     rd = OUT / "runs"
     live_ids = {j.get("run_id") for j in JOBS.values() if j.get("status") in RUNNING}
     out = []
-    for p in sorted((p for p in rd.glob(f"{set_name}-*") if is_run_of(p.name, set_name)), reverse=True) if rd.exists() else []:
+    runs = [p for p in rd.glob(f"{set_name}-*") if is_run_of(p.name, set_name)] if rd.exists() else []
+    when = len(set_name) + 16       # name-YYYYMMDD-HHMMSS; two in the same second: the one written to last is the newer
+    for p in sorted(runs, key=lambda p: (p.name[:when], p.stat().st_mtime), reverse=True):
         if (p / "result.json").exists():
             break
         try:

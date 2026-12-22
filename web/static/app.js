@@ -388,6 +388,8 @@ function renderStatus() {
   $("#statusBtn").title = `${t("localTip")}\n${modelLine()}${agentLine() ? "\n" + agentLine() : ""}`;
 }
 
+// a run id is the inbox's whole name and the time: acme-2's runs also start with "acme-"
+const isRunOf = (run, set) => run.startsWith(set + "-") && /^\d{8}-\d{6}(-|$)/.test(run.slice(set.length + 1));
 async function loadInbox(set) {
   S.demo = false; S.demoRun = null; S.result = null;
   if (S.screen === "result") S.screen = S.page;
@@ -398,7 +400,7 @@ async function loadInbox(set) {
   S.inbox = await j(`api/inbox?set=${encodeURIComponent(set)}`);
   $("#synthTag").hidden = !S.inbox.synthetic;
   const runs = await j("api/runs");
-  S.runs = runs.filter((r) => r.startsWith(set + "-"));
+  S.runs = runs.filter((r) => isRunOf(r, set));
   const pick = S.runs[0] || (runs.includes("eval-" + set) ? "eval-" + set : null);
   if (pick) await loadRun(pick); else renderAll();
   await checkJobs();
@@ -1077,6 +1079,7 @@ function renderReview() {
   const corr = d.corrections || {};
   // the amber mark: only on what this voucher still needs a person to compare; a corrected field is settled
   const askMark = (x) => (asked.has(x) && !corr[x] ? `<span class="flag"><i></i>${esc(t("askPaper"))}</span>` : "");
+  const names = (fs) => fs.map((x) => t("f_" + x)).join(S.lang === "zh" ? "、" : ", ");
   const block = (e, i) => {
     const R = says(e);
     const cites = (e.citations || []).filter((c) => c.url || S.lang !== "zh" || /[一-鿿]/.test(c.label)).map((c) => c.url
@@ -1093,7 +1096,7 @@ function renderReview() {
         ${R.check ? `<dt>${esc(t("dCheck"))}</dt><dd>${esc(R.check)}</dd>` : ""}</dl>`;
     // another reason on the same voucher: one line until opened, so the fields below stay in view
     if (i) return `<details class="exb also" data-w="${i}" ${S.whyOpen.has(i) ? "open" : ""}><summary><span class="lbl">${esc(t("also"))}</span>
-        <b>${esc(R.v)}</b>${icon("chevronDown", 14)}</summary>${st ? `<p class="alsost">${esc(st)}</p>` : ""}${pair ? rel : ""}${dl}</details>`;
+        <b>${esc(R.v)}${e.rule_id === "READ_REVIEW" && R.v === ruleVerdict("READ_REVIEW") && e.evidence_fields?.length ? esc((S.lang === "zh" ? "：" : ": ") + names(e.evidence_fields)) : ""}</b>${icon("chevronDown", 14)}</summary>${st ? `<p class="alsost">${esc(st)}</p>` : ""}${pair ? rel : ""}${dl}</details>`;
     return `<div class="exb">
       <div class="verdict">${esc(R.v)}${st ? `<small>${esc(st)}</small>` : ""}</div>${pair ? rel : ""}
       <details data-w="${i}" ${S.whyOpen.has(i) ? "open" : ""}><summary>${esc(t("reasonLaw"))}${icon("chevronDown", 14)}</summary>${dl}</details></div>`;
@@ -1761,7 +1764,7 @@ async function followJob(job) {
     if (s.status === "done") {
       S.job = null; following = null; S.jobEnd = s;
       const runs = await j("api/runs");
-      S.runs = runs.filter((r) => r.startsWith(S.set + "-"));
+      S.runs = runs.filter((r) => isRunOf(r, S.set));
       await loadFiles();
       await loadRun(s.run_id); status();
       S.jobEnd = s; renderAll();

@@ -92,7 +92,8 @@ def inbox_problems(set_name: str) -> list[dict]:
     def bad(zh: str, en: str, file: str = cj) -> None:
         out.append({"file": file, "zh": f"{file}：{zh}", "en": f"{file}: {en}"})
 
-    if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", set_name):     # it becomes part of the run id and of file names
+    # its name becomes part of the run id and of file names (a measurement script may pass a path under data/)
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", Path(set_name).name):
         bad("資料夾名稱只能用英文字母、數字、- 和 _，例如 my_company。把資料夾改名；要顯示的中文名稱寫在 clients.json 的 name。",
             "the folder name may only use letters, digits, - and _, for example my_company. Rename the folder and put the "
             "name to show in clients.json under name.", f"data/{set_name}")
