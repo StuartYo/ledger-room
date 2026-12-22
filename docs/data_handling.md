@@ -13,8 +13,10 @@ Rules this follows:
 | `data/<inbox>/clients/<client>/<YYYY-MM>/` | photos and scans of vouchers | yes: names on receipts, sometimes phone numbers | the client's contract ends (purge) |
 | `data/<inbox>/clients.json` | the firm's client list | a sole proprietor's or owner's name, if entered | purge |
 | `data/out/cache/` | OCR lines, model replies, read fields, keyed by the image's SHA-256 | yes | purge |
+| `data/out/pages/` | upright, resized pictures made from phone photos, HEIC, TIF and PDF files; these are what the reader opens | yes | purge (with the reads of those pictures) |
 | `data/out/runs/<run>/result.json`, `crops/`, `export_*.csv` | exceptions, evidence crops, media-file CSV | yes | purge (the client's rows are removed) |
 | `data/out/runs/<run>/audit_log.jsonl` | every read and exception: document id, SHA-256, model, device | no receipt contents | at least five years (Art. 19) |
+| `data/out/runs/<run>/review.jsonl` | decisions, corrected values, and the invoice number and seller tax ID of each exported voucher (so the same invoice is not filed again next period) | company data, no person's name | at least five years (Art. 19) |
 | `data/out/oplog.jsonl` | who logged in, ran, viewed, exported, unmasked, purged | staff user names | at least five years (Art. 19) |
 | `%LOCALAPPDATA%\LedgerRoom\` (or `~/.ledger_room/`) | `users.json` (password hashes), `audit.key` | staff user names | while the account exists |
 
@@ -72,7 +74,7 @@ python -m ledger_room.privacy purge --client C01 --set main --reason "contract e
 1. If the client or the next firm asks for the data, hand it over first (export, or copy the client folder to their medium) and note it in the reason.
 2. Run with `--dry-run`. It lists every file it would delete or rewrite, with SHA-256 and size, and changes nothing.
 3. Run without `--dry-run`. It asks you to type the client id, then:
-   - deletes the client's photos, the cached reads of those photos (matched by image hash), copies of the photos under `data/out`, evidence crops and per-client media files;
+   - deletes the client's photos, the cached reads of those photos (matched by image hash), copies of the photos and the pictures made from them under `data/out`, evidence crops and per-client media files;
    - removes the client's rows from run results and CSV exports, and the client's entry from `clients.json`;
    - **keeps** the audit logs and the operation log: they are the usage and trail records Art. 19 asks for, kept at least five years, and they hold document ids and hashes, not receipt contents;
    - writes the deletion record to `data/out/oplog.jsonl`, in the same HMAC chain as the audit log: `purge_start` (who, when, reason, method, legal basis), one `purge_file` per file (path, kind, SHA-256, bytes; or before/after hashes for rewritten files), and `purge_end` (counts, errors, what was kept, what is left for review).

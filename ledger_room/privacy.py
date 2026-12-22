@@ -303,7 +303,8 @@ METHOD = ("file deleted through the file system (os.remove); derived files rewri
           "encrypted (BitLocker / LUKS), which docs/data_handling.md makes a deployment requirement.")
 KEPT_RULE = ("kept: audit logs and the operation log are usage records / trail data that Art. 19 of the safeguard "
              "regulation requires for at least five years; they hold document ids, SHA-256 hashes and events, not "
-             "receipt contents")
+             "receipt contents. A run's review log also holds corrected values and the invoice number and seller tax "
+             "ID of each exported voucher (company data, compared with the next period), and no person's name")
 IMG_EXT = {".jpg", ".jpeg", ".png", ".heic", ".webp", ".tif", ".tiff", ".bmp", ".pdf"}
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
