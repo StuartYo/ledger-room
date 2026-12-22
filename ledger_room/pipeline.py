@@ -41,6 +41,26 @@ EVIDENCE = {
 }
 
 
+class UserError(Exception):
+    """Something the person at the screen can fix. The message says what is wrong and what to do, in both languages."""
+    code = "error"
+
+    def __init__(self, zh: str, en: str, code: str | None = None):
+        super().__init__(zh)
+        self.zh, self.en, self.code = zh, en, code or self.code
+
+
+class DiskError(UserError, OSError):
+    code = "disk"
+
+
+def disk_error(p: Path, e: OSError) -> DiskError:
+    return DiskError(f"存不進硬碟（{Path(p).name}）。可能是硬碟滿了，或檔案被同步軟體、防毒軟體鎖住。"
+                     f"清出空間、關掉那些軟體，再試一次。（{type(e).__name__}）",
+                     f"Could not save to disk ({Path(p).name}). The disk may be full, or a sync or antivirus program may "
+                     f"be holding the file. Free some space or close that program, then try again. ({type(e).__name__})")
+
+
 def sha256_file(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
@@ -216,7 +236,10 @@ class AuditLog:
             if good < len(lines) - 1:     # unreadable tail: continue after the last readable entry and say so
                 problem["unreadable_lines"] = len(lines) - 1 - good
         elif not (append and path.exists()):
-            path.write_text("", encoding="utf-8")
+            try:
+                path.write_text("", encoding="utf-8")
+            except OSError as e:
+                raise disk_error(path, e) from e
         if append:
             hd = AuditLog._read_head(self.head_path, self.key, self._rpath)
             if hd is False:
@@ -270,15 +293,22 @@ class AuditLog:
 
     def add(self, event: str, **kw) -> None:
         with self.lock:
-            self.seq += 1
-            e = {"seq": self.seq, "ts": datetime.now().astimezone().isoformat(timespec="seconds"), "event": event, **kw,
+            e = {"seq": self.seq + 1, "ts": datetime.now().astimezone().isoformat(timespec="seconds"), "event": event, **kw,
                  "prev": self.prev}
             body = json.dumps(e, ensure_ascii=False, sort_keys=True).encode("utf-8")
             e["hash"] = hashlib.sha256(body).hexdigest()
             e["mac"] = hmac.new(self.key, body, hashlib.sha256).hexdigest()
-            self.prev = e["hash"]
-            with self.path.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(e, ensure_ascii=True, sort_keys=True) + "\n")
+            size = self.path.stat().st_size if self.path.exists() else 0
+            try:
+                with self.path.open("a", encoding="utf-8") as f:
+                    f.write(json.dumps(e, ensure_ascii=True, sort_keys=True) + "\n")
+            except OSError as err:
+                try:
+                    os.truncate(self.path, size)      # a full disk can leave half a line, which would break the chain
+                except OSError:
+                    pass
+                raise disk_error(self.path, err) from err
+            self.seq, self.prev = e["seq"], e["hash"]     # after the write: a failed entry must not use up a number
             self._write_head()
 
     @staticmethod
@@ -390,7 +420,7 @@ def read_docs(docs: list[dict], reader=None, *, cache=True, progress=None, model
                 if raw.pop("_dirty", False):   # the reader asked a follow-up question (the total): keep its answer
                     _write_atomic(rp, json.dumps(raw, ensure_ascii=False))
             except Exception as e:     # one bad image must not stop the batch: a person looks at this one
-                if on_error != "hold":
+                if on_error != "hold" or isinstance(e, DiskError):
                     raise
                 res = read_failed("read_error", f"{type(e).__name__}: {e}", sha)
             else:
@@ -404,10 +434,18 @@ def read_docs(docs: list[dict], reader=None, *, cache=True, progress=None, model
 
 
 def _write_atomic(p: Path, text: str) -> None:
-    """Write then rename, so a reader in another thread (or a crash) never sees half a cache file."""
+    """Write then rename, so a reader in another thread (or a crash) never sees half a cache file. Tried three times:
+    on Windows an antivirus scan can hold a file for a moment."""
     tmp = p.with_name(f"{p.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(p)
+    for left in (2, 1, 0):
+        try:
+            tmp.write_text(text, encoding="utf-8")
+            tmp.replace(p)
+            return
+        except OSError as e:
+            if not left:
+                raise disk_error(p, e) from e
+            time.sleep(0.2)
 
 
 def crop_evidence(img_path: Path, box, out_path: Path, pad: int = 18) -> list[int] | None:
@@ -621,7 +659,8 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
             result["period_check"] = {"error": f"{type(e).__name__}: {e}"}
     export.write_csv(result, rdir / "export_media.csv")
     export.write_summary_csv(result, rdir / "export_summary.csv")
-    (rdir / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    # whole or not at all: the web app takes a run with a result.json as finished
+    _write_atomic(rdir / "result.json", json.dumps(result, ensure_ascii=False, indent=1))
     return result
 
 

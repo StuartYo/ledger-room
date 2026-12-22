@@ -540,6 +540,19 @@ class H(BaseHTTPRequestHandler):
         return b
 
     def do_GET(self):
+        self._or_disk_error(self._get)
+
+    def do_POST(self):
+        self._or_disk_error(self._post)
+
+    def _or_disk_error(self, handle) -> None:
+        """Nothing is answered before its log entry is written, so a log that cannot be written can still be said."""
+        try:
+            handle()
+        except pipeline.DiskError as e:
+            self._json({"error": e.zh, "error_en": e.en, "code": e.code}, 503)
+
+    def _get(self):
         if not self._host_ok():
             return self._json({"error": "unexpected Host header"}, 403)
         u = urlparse(self.path)
@@ -930,7 +943,7 @@ class H(BaseHTTPRequestHandler):
         else:
             self.close_connection = True
 
-    def do_POST(self):
+    def _post(self):
         if not self._host_ok():
             self._drain()
             return self._json({"error": "unexpected Host header"}, 403)
