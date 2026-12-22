@@ -256,3 +256,13 @@ def test_the_counts_before_and_after_an_export_match_the_file():
       S.review.decisions = Object.fromEntries(Object.entries({ a: "confirm", b: "confirm", c: "nondeductible", d: "confirm", f: "nondeductible" }).map(([k, v]) => [k, { decision: v }]));
       return page("exportCounts()");""")
     assert r == {"ready": 3, "nonded": 1, "exclude": 0, "defer": 0, "notin": 3, "hold": 0}
+
+
+def test_english_after_the_number_one():
+    r = run(r"""
+      S.lang = "en";
+      return [page("t")("ovMust", { n: 1 }), page("t")("ovMust", { n: 21 }), page("t")("gdGo", { n: 1 }), page("t")("expLocked", { n: 1 }),
+              page("t")("confirmRunBody", { n: 1, m: 1 })];""")
+    assert r[:3] == ["1 needs your decision", "21 need your decision", "Decide 1 voucher"]
+    assert r[3].startswith("1 still needs your decision.")
+    assert r[4].startswith("This reads <b>1</b> voucher (1 client).")

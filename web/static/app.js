@@ -99,8 +99,11 @@ const kbd = (k) => k.split(" ").map((x) => `<kbd>${esc(x)}</kbd>`).join("");
 // ---------- language ----------
 function t(key, v = {}) {
   const s = (I18N[S.lang] && I18N[S.lang][key]) ?? I18N.en[key] ?? key;
-  return s.replace(/\{(\w+)\}/g, (_, k) => (v[k] ?? ""));
+  return one(s.replace(/\{(\w+)\}/g, (_, k) => (v[k] ?? "")));
 }
+// English after the number 1: "1 needs your decision", "1 voucher" (the texts are written for more than one)
+const ONE = { vouchers: "voucher", clients: "client", files: "file", lines: "line", steps: "step", days: "day", entries: "entry", need: "needs", are: "is", follow: "follows" };
+const one = (s) => s.replace(/(?<![\d.,$])1((?:<\/b>)? (?:still )?)(vouchers|clients|files|lines|steps|days|entries|need|are|follow)\b/g, (_, gap, w) => "1" + gap + ONE[w]);
 function applyLang() {
   document.documentElement.lang = S.lang === "zh" ? "zh-Hant" : "en";
   $$("[data-i18n]").forEach((el) => (el.innerHTML = t(el.dataset.i18n)));
@@ -717,7 +720,7 @@ function renderPeriod() {
     ? `<div class="cells" style="grid-template-columns:repeat(${ids.size},1fr)">${parts.map(([c, n]) => `<i class="${c}"></i>`.repeat(n)).join("")}</div>`
     : `<div class="cells bar">${parts.filter(([, n]) => n).map(([c, n]) => `<i class="${c}" style="flex:${n}"></i>`).join("")}</div>`;
   // the one set of counts on the page: all read = must + worth a look + no problem + decided
-  const lg = (mark, n, k, more = "") => `<span>${mark}<b>${n}</b>${t(k)}${more}</span>`, sw = (cls) => `<i class="sw ${cls}"></i>`;
+  const lg = (mark, n, k, more = "") => `<span>${mark}${one(`<b>${n}</b> ${t(k)}`).replace("</b> ", "</b>")}${more}</span>`, sw = (cls) => `<i class="sw ${cls}"></i>`;
   const legend = lg("", ids.size, "lgAll") + lg(must ? sw("m") : `<i class="okmark">${icon("check", 14)}</i>`, must, "lgMust") + lg(sw("w"), look, "lgLook")
     + lg(sw(""), ready + ag, "lgReady", ag ? `<span class="lgsub">${sw("a")}${esc(t("lgAgent", { n: ag }))}</span>` : "") + (dec ? lg(sw("d"), dec, "lgDone") : "");
   const when = isNaN(runTime(S.runId)) ? "" : t("metaLast", { when: runLabel(S.runId) });
