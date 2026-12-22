@@ -12,6 +12,7 @@ person's values (provenance "person", which counts as a confirmed source), and i
 plus what the rule engine raises now and minus what it no longer raises (rules.run_rules on the documents rebuilt
 from the result, once with and once without the corrections; the difference is what the corrections changed, so
 inputs result.json does not keep, like the OCR text, cancel out). The export then uses the corrected values.
+A photo that could not be read joins the rules once a person has typed in every field its voucher kind needs.
 """
 from __future__ import annotations
 
@@ -22,9 +23,11 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
-from . import rules
+from . import export, rules
 
-EDITABLE = ("invoice_no", "date", "seller_ubn", "buyer_ubn", "net", "tax", "total")
+EDITABLE = ("doc_type", "invoice_no", "date", "seller_ubn", "buyer_ubn", "net", "tax", "total")
+OTHER_VOUCHERS = ("transport_ticket", "customs_payment")        # kept in the document's tax_voucher_kind
+DOC_TYPES = rules.TAX_VOUCHERS + ("receipt",) + OTHER_VOUCHERS
 AMOUNTS = ("net", "tax", "total")
 PERSON = "person"           # provenance of a value a person typed (pipeline.STRICT_CONFIRMED includes it)
 
@@ -37,8 +40,9 @@ class Invalid(ValueError):
         self.code = code
 
 
-def normalize(field: str, raw) -> str | int | None:
-    """The typed value in the form result.json keeps; "" or None clears the field. Raises Invalid."""
+def normalize(field: str, raw, kind: str | None = None) -> str | int | None:
+    """The typed value in the form result.json keeps; "" or None clears the field. Raises Invalid.
+    kind: the document's voucher kind (one of DOC_TYPES), which decides what its number looks like."""
     if field not in EDITABLE:
         raise Invalid("field", f"{field} cannot be corrected here")
     if raw is None:
@@ -48,8 +52,20 @@ def normalize(field: str, raw) -> str | int | None:
         raise Invalid("format", "too long")
     if s == "":
         return None
+    if field == "doc_type":
+        if s not in DOC_TYPES:
+            raise Invalid("doc_type", "the voucher type must be one of " + ", ".join(DOC_TYPES))
+        return s
     if field == "invoice_no":
         t = re.sub(r"[\s\-]", "", s).upper()
+        if kind == "customs_payment":
+            if not re.fullmatch(r"[0-9A-Z]{14}", t):
+                raise Invalid("customs_no", "a customs certificate number (繳納證號碼) is 14 letters or digits")
+            return t
+        if kind in ("transport_ticket", "receipt"):
+            if not re.fullmatch(r"[0-9A-Z]{1,10}", t):
+                raise Invalid("voucher_no", "a ticket or receipt number is up to 10 letters or digits")
+            return t
         if not re.fullmatch(r"[A-Z]{2}\d{8}", t):
             raise Invalid("invoice_no", "an invoice number is two letters and eight digits, e.g. AB12345678")
         return t
@@ -113,16 +129,13 @@ def read_state(review_log: Path) -> dict[str, dict[str, dict]]:
 
 # ---------------- checking the rules again ----------------
 
-def _rule_docs(result: dict, corr: dict[str, dict[str, dict]] | None) -> list[rules.Doc]:
+def _rule_docs(result: dict) -> list[rules.Doc]:
     from . import pipeline
     out = []
     for d in result.get("docs", []):
-        if d.get("read_failed") or d.get("client_id") not in {c["id"] for c in result.get("clients", [])}:
+        if d.get("client_id") not in {c["id"] for c in result.get("clients", [])} or export.still_unread(d):
             continue
-        f, p = dict(d.get("fields") or {}), dict(d.get("provenance") or {})
-        for k, c in ((corr or {}).get(d["doc_id"]) or {}).items():
-            f[k], p[k] = c["new"], PERSON
-        rd = pipeline.to_rule_doc(d, f, p)
+        rd = pipeline.to_rule_doc(d, d.get("fields") or {}, d.get("provenance"))
         # read from the OCR text at audit time and kept in result.json
         rd.small_business_receipt = bool(d.get("small_business_receipt"))
         rd.tax_voucher_kind = d.get("tax_voucher_kind")
@@ -191,20 +204,26 @@ def apply(result: dict, corr: dict[str, dict[str, dict]]) -> dict:
         for f, c in fields.items():
             d["fields"][f] = c["new"]
             d["provenance"][f] = PERSON
+        if "doc_type" in fields:
+            kind = d["fields"]["doc_type"]
+            d["tax_voucher_kind"] = kind if kind in OTHER_VOUCHERS else None
         d["corrections"] = fields
     clients = {c["id"]: c for c in out.get("clients", [])}
     hooks = _hooks(clients)
-    before = Counter(_key(e) for e in rules.run_rules(_rule_docs(result, None), clients, **hooks))
-    now_list = rules.run_rules(_rule_docs(result, corr), clients, **hooks)
+    before = Counter(_key(e) for e in rules.run_rules(_rule_docs(result), clients, **hooks))
+    now_list = rules.run_rules(_rule_docs(out), clients, **hooks)
     now = Counter(_key(e) for e in now_list)
     gone, new = before - now, now - before
     fresh: dict[tuple, list] = {}       # what the rules say now about a corrected document, to refresh the wording
     for e in now_list:
         if e.doc_id in corr:
             fresh.setdefault(_key(e), []).append(e)
+    typed_in = {k for k in corr if docs[k].get("read_failed") and not export.still_unread(docs[k])}
     kept = []
     for e in out["exceptions"]:
         k = _key(e)
+        if e.get("doc_id") in typed_in and e.get("rule_id") == "READ_REVIEW" and not e.get("evidence_fields"):
+            continue        # "this document was not read"
         if gone[k] > 0:
             gone[k] -= 1
             continue

@@ -418,6 +418,14 @@ def effective_result(result: dict, run: str) -> dict:
     return out
 
 
+def missing_of(result: dict) -> dict[str, list[str]]:
+    """{doc_id: fields still needed before it can be filed} (export.missing_fields); a result without fields has none."""
+    try:
+        return export.missing_fields(result)
+    except (KeyError, TypeError, ValueError):
+        return {}
+
+
 class H(BaseHTTPRequestHandler):
     timeout = 30        # a client that stops sending cannot hold a thread forever
 
@@ -613,13 +621,16 @@ class H(BaseHTTPRequestHandler):
                 status = {r["doc_id"]: r["status"] for r in export.rows(result)}
             except (KeyError, TypeError, ValueError):
                 status = {}
+            missing = missing_of(result)
+            # a decision to file a voucher that (again) misses a field has no effect: it waits for a person
+            dec = {k: v for k, v in dec.items() if not (k in missing and v["decision"] in ("confirm", "nondeductible"))}
             if not (q.get("unmask") == "1" and self._unmasked(s, run)):
                 names = privacy.personal_names(result) if "docs" in result else ()
                 dec = {k: privacy.mask_entries([v], names)[0] for k, v in dec.items()}
             lp = OUT / "runs" / run / "review.jsonl"
             v = AuditLog.verify_detail(lp, keys.audit_key(create=False), head=True) if lp.exists() else None
-            return self._json({"decisions": dec, "exports": exports, "status": status, "corrections": corrections_of(run),
-                               "agent_overrides": overrides_of(run),
+            return self._json({"decisions": dec, "exports": exports, "status": status, "missing": missing,
+                               "corrections": corrections_of(run), "agent_overrides": overrides_of(run),
                                "blocking": sorted(export.BLOCKING),
                                "log_ok": None if v is None else bool(v["chain_ok"] and v["mac_ok"] is not False
                                                                       and v.get("tail_ok") is not False)})
@@ -815,8 +826,10 @@ class H(BaseHTTPRequestHandler):
         if field not in corrections.EDITABLE:
             return self._json({"error": "this field cannot be corrected", "code": "field"}, 400)
         old = d0["fields"].get(field)
+        shown = next(d for d in effective_result(stored, run)["docs"] if d["doc_id"] == doc)
+        kind = export.doc_voucher_kind(shown) or shown["fields"].get("doc_type")
         try:
-            new = old if body.get("revert") is True else corrections.normalize(field, body.get("value"))
+            new = old if body.get("revert") is True else corrections.normalize(field, body.get("value"), kind)
         except corrections.Invalid as e:
             return self._json({"error": str(e), "code": e.code}, 400)
         with REVIEW_LOCK:       # one correction at a time per server: "previous" must be the value shown before it
@@ -841,7 +854,8 @@ class H(BaseHTTPRequestHandler):
         except (KeyError, TypeError, ValueError):
             status = None
         out = {"ok": True, "changed": changed, "doc_id": doc, "field": field, "value": d["fields"].get(field),
-               "machine": old, "corrections": d.get("corrections") or {}, "exceptions": exs, "status": status}
+               "machine": old, "corrections": d.get("corrections") or {}, "exceptions": exs, "status": status,
+               "missing": missing_of(eff).get(doc, [])}
         if not self._unmasked(s, run):
             names = privacy.personal_names(result)
             out["exceptions"] = privacy.mask_entries(exs, names)
@@ -989,6 +1003,10 @@ class H(BaseHTTPRequestHandler):
                      | {e.get("doc_id") for e in (result.get("period_check") or {}).get("exceptions", [])})
             if doc not in known:
                 return self._json({"error": "unknown document"}, 400)
+            missing = missing_of(effective_result(result, run)).get(doc)
+            if missing and decision in ("confirm", "nondeductible"):
+                return self._json({"error": "still missing: " + ", ".join(missing), "missing": missing,
+                                   "code": "zero_tax" if missing == ["tax_type"] else "missing_fields"}, 409)
             review_log(run).add("review", doc_id=doc, decision=decision, note=note, user=s["user"], role=s["role"])
             oplog("review", user=s["user"], run_id=run, doc_id=doc, decision=decision, ip=self._ip())
             return self._json({"ok": True, "doc_id": doc, "decision": decision, "user": s["user"]})

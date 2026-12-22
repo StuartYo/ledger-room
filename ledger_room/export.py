@@ -99,8 +99,11 @@ def _missing(d: dict, kind: str | None) -> list[str]:
     dt = kind or f.get("doc_type")
     out = [] if dt else ["doc_type"]
     needs = NEEDS.get(dt, UNIFORM_NEEDS)
-    if dt == "receipt" and d.get("read_failed") and not (f.get("tax") and f.get("buyer_ubn")):
-        needs = ("date", "total")       # an expense voucher: no input tax to file
+    if d.get("read_failed"):            # typed in by a person: the total is what net + tax is checked against
+        if dt == "receipt" and not (f.get("tax") and f.get("buyer_ubn")):
+            needs = ("date", "total")   # an expense voucher: no input tax to file
+        elif dt != "customs_payment" and "total" not in needs:
+            needs += ("total",)
     no = _voucher_no(f, kind)
     for k in needs:
         if k == "invoice_no":
@@ -113,6 +116,11 @@ def _missing(d: dict, kind: str | None) -> list[str]:
         if not ok:
             out.append(k)
     return out + (["tax_type"] if _zero_tax(f, kind) else [])
+
+
+def still_unread(d: dict) -> bool:
+    """A photo that could not be read and that nobody has typed in completely yet."""
+    return bool(d.get("read_failed")) and bool(_missing(d, doc_voucher_kind(d)))
 
 
 def _zero_tax(f: dict, kind: str | None) -> bool:
@@ -208,7 +216,7 @@ def _lines(result: dict) -> list[tuple[dict, list[str]]]:
             if code is None and tax > 0 and buyer == c["ubn"]:
                 code, other_tax = "22", True    # a receipt that states tax and names the client: held (G6)
         notes = []
-        if d.get("read_failed") and missing:
+        if still_unread(d):
             # not read at all (a damaged image, a reader error): a person keys it in from the paper
             status, code, ded = "HOLD", "", ""
             notes.append("not read: check the paper and key it in by hand")
