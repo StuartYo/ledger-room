@@ -11,6 +11,7 @@ import hmac
 import json
 import os
 import platform as _platform_mod   # the name "platform" is audit()'s e-invoice platform switch
+import re
 import subprocess
 import threading
 import time
@@ -83,9 +84,92 @@ def skipped_files(set_name: str) -> list[str]:
                   if q.is_file() and q.suffix.lower() not in DOC_EXT) if base.exists() else []
 
 
+def inbox_config(set_name: str) -> dict:
+    """data/<set>/clients.json. utf-8-sig: Notepad may save it with a byte-order mark."""
+    return json.loads((DATA / set_name / "clients.json").read_text(encoding="utf-8-sig"))
+
+
+def inbox_problems(set_name: str) -> list[dict]:
+    """What stops a check of this inbox, in words its owner can act on: [{"file", "zh", "en"}], [] when it can run.
+    Looked at before the model is loaded: the same mistakes used to surface only after every voucher had been read."""
+    cj, out = f"data/{set_name}/clients.json", []
+
+    def bad(zh: str, en: str, file: str = cj) -> None:
+        out.append({"file": file, "zh": f"{file}：{zh}", "en": f"{file}: {en}"})
+
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", set_name):     # it becomes part of the run id and of file names
+        bad("資料夾名稱只能用英文字母、數字、- 和 _，例如 my_company。把資料夾改名；要顯示的中文名稱寫在 clients.json 的 name。",
+            "the folder name may only use letters, digits, - and _, for example my_company. Rename the folder and put the "
+            "name to show in clients.json under name.", f"data/{set_name}")
+    try:
+        cfg = inbox_config(set_name)
+    except UnicodeDecodeError:
+        bad("檔案編碼不是 UTF-8。用記事本打開，按「另存新檔」，編碼選 UTF-8，再存一次。",
+            "the file is not saved as UTF-8. Open it in Notepad, choose Save as, set Encoding to UTF-8 and save it again.")
+        return out
+    except json.JSONDecodeError as e:
+        m = next((m for m in re.finditer(r",\s*[\]}]", e.doc) if m.start() <= e.pos <= m.end()), None)
+        if m:
+            n = e.doc.count("\n", 0, m.start()) + 1
+            bad(f"第 {n} 行最後多了一個逗號，把那個逗號刪掉。", f"line {n} ends with one comma too many; delete that comma.")
+        else:
+            line = (e.doc.split("\n")[e.lineno - 1:e.lineno] or [""])[0].strip()[:60]
+            bad(f"第 {e.lineno} 行附近的格式不對：{line} 。看這一行和上一行，是不是少了逗號、引號或括號，或用了全形符號。",
+                f"something is wrong near line {e.lineno}: {line} . Look at this line and the one above for a missing comma, "
+                "quote or bracket, or a full-width symbol.")
+        return out
+    except OSError as e:
+        bad(f"檔案打不開（{type(e).__name__}）。看看是不是被別的程式鎖住。",
+            f"the file cannot be opened ({type(e).__name__}). Another program may be holding it.")
+        return out
+    clients = cfg.get("clients") if isinstance(cfg, dict) else None
+    if not isinstance(clients, list) or not clients or not all(isinstance(c, dict) for c in clients):
+        bad("裡面沒有客戶清單（clients）。照範本 data/範本/my_company/clients.json 的樣子寫。",
+            "there is no client list (clients). Follow the template data/範本/my_company/clients.json.")
+        return out
+    ids: list[str] = []
+    for i, c in enumerate(clients, 1):
+        cid = c.get("id")
+        zh, en = f"第 {i} 家客戶", f"client no. {i}"
+        if not isinstance(cid, str) or not cid.strip():
+            bad(f'{zh}沒有 id。加上 "id": "A01"，要和 clients 裡的資料夾名稱一樣。',
+                f'{en} has no id. Add "id": "A01", the same as its folder name under clients.')
+        else:
+            zh, en = f"客戶 {cid} ", f"client {cid}"
+            if cid in ids:
+                bad(f"{zh}寫了兩次，id 不能重複。", f"{en} is listed twice; every id must be different.")
+            ids.append(cid)
+        if not (isinstance(c.get("ubn"), str) and re.fullmatch(r"[0-9]{8}", c["ubn"])):
+            bad(f'{zh}的 ubn（統一編號）要是 8 個數字，前後有引號，例如 "ubn": "12345675"。',
+                f'the ubn of {en} must be 8 digits in quotes, for example "ubn": "12345675".')
+        try:
+            a, b = c["period"]
+            ok = a <= b and all(date.fromisoformat(x).isoformat() == x for x in (a, b))
+        except (KeyError, TypeError, ValueError):
+            ok = False
+        if not ok:
+            bad(f'{zh}{"的 period（申報期別）看不懂" if c.get("period") else "沒有寫 period（申報期別）"}。'
+                '寫成 "period": ["2026-11-01", "2026-12-31"]，第一個是起日、第二個是迄日。',
+                f'the period of {en} is {"not readable" if c.get("period") else "missing"}. Write it as '
+                '"period": ["2026-11-01", "2026-12-31"], first day then last day.')
+        pol = c.get("policy", {})
+        nums = dict(pol) if isinstance(pol, dict) else {"policy": pol}
+        nums |= {k: c[k] for k in ("annual_manufacturing_expenses", "annual_operating_expenses") if c.get(k) is not None}
+        for k, v in nums.items():
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                bad(f"{zh}的 {k} 要直接寫數字，不加引號，也不加千分位逗號，例如 2000。",
+                    f"{k} of {en} must be a plain number, without quotes or a thousands comma, for example 2000.")
+    if len(ids) == len(clients):
+        for cid in sorted({d["client_id"] for d in load_inbox(set_name)[1]} - set(ids)):
+            bad(f"clients.json 裡沒有這家客戶。把資料夾改名成清單裡的 id（{'、'.join(ids[:5])}），或在 clients.json 加一家 id 是 {cid} 的客戶。",
+                f"this client is not in clients.json. Rename the folder to one of the ids there ({', '.join(ids[:5])}), or add "
+                f"a client with the id {cid}.", f"data/{set_name}/clients/{cid}")
+    return out
+
+
 def load_inbox(set_name: str) -> tuple[dict, list[dict]]:
     base = DATA / set_name
-    cfg = json.loads((base / "clients.json").read_text(encoding="utf-8"))
+    cfg = inbox_config(set_name)
     clients = {c["id"]: c for c in cfg["clients"]}
     docs = []
     for p in sorted(q for q in (base / "clients").glob("*/*/*") if q.suffix.lower() in DOC_EXT and q.is_file()):
@@ -476,6 +560,9 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
     agent: an agent.Agent (the 27B with tools) that looks at the held documents; code checks what it proposes and a
     document whose reasons all go away is "agent-verified" (agent.py). agent_replay: without a loaded agent, use the
     agent runs stored for these documents (cache) and check them again. Neither: no agent step, and the result says so."""
+    problems = inbox_problems(set_name)
+    if problems:
+        raise UserError("\n".join(p["zh"] for p in problems), "\n".join(p["en"] for p in problems), "inbox")
     clients, docs = load_inbox(set_name)
     platform_records = None
     if platform == "auto":
@@ -626,7 +713,7 @@ def audit(set_name: str, reader=None, *, run_id: str | None = None, cache=True, 
     }
     log.add("run_end", **{k: v for k, v in summary.items() if k != "run_id"})
     result = {
-        "synthetic": True, "summary": summary, "operator": operator or getpass.getuser(),
+        "synthetic": inbox_config(set_name).get("synthetic") is True, "summary": summary, "operator": operator or getpass.getuser(),
         "clients": list(clients.values()),
         "docs": [{"doc_id": d["doc_id"], "client_id": d["client_id"], "month": d["month"],
                   "image": f"{set_name}/clients/{d['doc_id']}", "fields": reads[d["doc_id"]]["fields"],

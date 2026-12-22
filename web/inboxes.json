@@ -1,5 +1,6 @@
 {
-  "_note": "Inboxes the web app lists, in this order, with the names people see. Evaluation and private inboxes are left out on purpose; start the server with --all-inboxes to list every folder under data/.",
+  "_note": "Names and order for inboxes the web app lists. Any other folder under data/ with a clients.json is listed after these by itself (its name comes from clients.json). Left out on purpose: the evaluation sets under hidden, and data/private_*; start the server with --all-inboxes to list those too.",
+  "hidden": ["blind3", "control_after", "control_before", "hard", "real_tw", "real_tw2"],
   "inboxes": {
     "heldout": {"zh": "範例事務所 A・115 年 9–10 月", "en": "Sample firm A · Sep–Oct 2026"},
     "heldout2": {"zh": "範例事務所 B・115 年 9–10 月", "en": "Sample firm B · Sep–Oct 2026"},

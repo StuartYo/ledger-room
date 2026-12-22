@@ -167,43 +167,48 @@ def attachment(name: str) -> str:
     return 'attachment; filename="' + _hval(name).replace('"', "") + '"'
 
 
-def ui_inbox_names() -> dict[str, dict] | None:
-    """{set: {"zh", "en"}} from web/inboxes.json, in display order; None lists every inbox (--all-inboxes)."""
-    if CFG.get("all_inboxes"):
-        return None
+def ui_config() -> dict:
+    """web/inboxes.json: "inboxes" {set: {"zh", "en"}} in display order, "hidden" [sets left out on purpose]."""
     try:
-        return json.loads(UI_INBOXES.read_text(encoding="utf-8"))["inboxes"]
-    except (OSError, ValueError, KeyError):
+        return json.loads(UI_INBOXES.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
         return {}
 
 
+def open_inbox(set_name: str) -> tuple[dict, dict, list[dict]]:
+    """(clients.json, clients, documents), all empty when clients.json is broken (pipeline.inbox_problems says how)."""
+    try:
+        return pipeline.inbox_config(set_name), *pipeline.load_inbox(set_name)
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}, {}, []
+
+
 def inboxes() -> list[dict]:
-    names = ui_inbox_names()
+    """Every folder under data/ with a clients.json: the ones named in web/inboxes.json first, then the others.
+    private_* and the hidden ones only show with --all-inboxes."""
+    every, ui = CFG.get("all_inboxes"), ui_config()
+    names, hidden = {} if every else ui.get("inboxes", {}), ui.get("hidden", [])
     out = []
     for p in sorted(DATA.iterdir()) if DATA.exists() else []:
-        cj = p / "clients.json"
-        if p.name == "out" or not cj.exists() or (names is not None and p.name not in names):
+        if p.name == "out" or not (p / "clients.json").exists():
             continue
-        cfg = json.loads(cj.read_text(encoding="utf-8"))
-        _, docs = pipeline.load_inbox(p.name)
-        nm = (names or {}).get(p.name) or {"zh": p.name, "en": p.name}
-        out.append({"set": p.name, "n_docs": len(docs), "n_clients": len(cfg["clients"]),
-                    "layout_family": cfg.get("layout_family"), "synthetic": bool(cfg.get("synthetic")),
+        if p.name not in names and not every and (p.name in hidden or p.name.startswith("private_")):
+            continue
+        cfg, clients, docs = open_inbox(p.name)
+        nm = names.get(p.name) or {"zh": cfg.get("name"), "en": cfg.get("name")}
+        out.append({"set": p.name, "n_docs": len(docs), "n_clients": len(clients),
+                    "layout_family": cfg.get("layout_family"), "synthetic": cfg.get("synthetic") is True,
+                    "problems": pipeline.inbox_problems(p.name),
                     "name": {"zh": nm.get("zh") or p.name, "en": nm.get("en") or p.name}})
-    order = list(names or {})
+    order = list(names)
     return sorted(out, key=lambda b: order.index(b["set"]) if b["set"] in order else len(order))
 
 
 def run_is_synthetic(run: str, result: dict) -> bool:
-    """A run of a synthetic sample inbox: the inbox's clients.json says so when it is there, else the result does."""
-    st = (result.get("summary") or {}).get("set") or (run[5:] if run.startswith("eval-") else run.split("-")[0])
-    cj = DATA / str(st) / "clients.json"
-    if valid_run(str(st)) and lexically_inside(cj, DATA) and cj.is_file():
-        try:
-            return json.loads(cj.read_text(encoding="utf-8")).get("synthetic") is True
-        except (OSError, ValueError):
-            return False
-    return result.get("synthetic") is True
+    """A run of a synthetic sample inbox: the inbox's clients.json says so. The result cannot say it instead: results
+    written before 2026-12-23 are all marked synthetic, a real company's too."""
+    st = str((result.get("summary") or {}).get("set") or (run[5:] if run.startswith("eval-") else run.split("-")[0]))
+    return valid_run(st) and lexically_inside(DATA / st, DATA) and open_inbox(st)[0].get("synthetic") is True
 
 
 def server_utc_offset_s():
@@ -595,9 +600,9 @@ class H(BaseHTTPRequestHandler):
             st = q.get("set", "main")
             if st not in {i["set"] for i in inboxes()}:
                 return self._json({"error": "unknown inbox"}, 400)
-            clients, docs = pipeline.load_inbox(st)
+            _, clients, docs = open_inbox(st)
             box = next(i for i in inboxes() if i["set"] == st)
-            return self._json({"set": st, "name": box["name"], "synthetic": box["synthetic"],
+            return self._json({"set": st, "name": box["name"], "synthetic": box["synthetic"], "problems": box["problems"],
                                "skipped": pipeline.skipped_files(st),
                                "clients": [privacy.mask_client(c) for c in clients.values()],
                                "docs": [{k: v for k, v in d.items() if k != "path"} | {"image": f"{st}/clients/{d['doc_id']}"}
@@ -1014,12 +1019,19 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/run":
             st = str(body.get("set", "main"))[:64]
             resume = str(body.get("resume") or "")
-            live = bool(body.get("live")) or bool(resume)
-            if st not in {i["set"] for i in inboxes()}:
+            reread = body.get("reread") or None          # true: read every voucher again; a doc_id: that one
+            live = bool(body.get("live")) or bool(resume) or bool(reread)
+            box = next((i for i in inboxes() if i["set"] == st), None)
+            if box is None:
                 return self._json({"error": "unknown inbox"}, 400)
             if live and s["role"] != "admin":
                 oplog("denied", user=s["user"], path="/api/run live", ip=self._ip())
                 return self._json({"error": "only an admin can run the model live"}, 403)
+            if box["problems"]:
+                return self._json({"error": "\n".join(p["zh"] for p in box["problems"]), "code": "inbox",
+                                   "error_en": "\n".join(p["en"] for p in box["problems"]), "problems": box["problems"]}, 400)
+            if reread is not None and reread is not True and reread not in [d["doc_id"] for d in open_inbox(st)[2]]:
+                return self._json({"error": "unknown document"}, 400)
             reuse = None
             if resume:
                 old = next((r for r in interrupted_runs(st) if r["run_id"] == resume), None) if valid_run(resume) else None

@@ -1,0 +1,31 @@
+@echo off
+rem UTF-8 without BOM, CRLF. chcp has to come before the first line that is not ASCII.
+chcp 65001 >nul
+title Ledger Room
+cd /d "%~dp0"
+set PYTHONIOENCODING=utf-8
+".venv\Scripts\python.exe" -c "import importlib.util as u, sys; sys.exit(any(u.find_spec(m) is None for m in ('openvino_genai', 'rapidocr_onnxruntime', 'cv2', 'PIL', 'numpy')))" >nul 2>nul
+if errorlevel 1 (
+  echo.
+  echo Ledger Room 還沒有裝好，所以開不起來。
+  echo.
+  echo 在這個資料夾打開命令提示字元，依序執行下面兩行。電腦要先裝好 Python 3.12，這一步要連網。
+  echo.
+  echo     python -m venv .venv
+  echo     .venv\Scripts\python -m pip install -r requirements.txt
+  echo.
+  echo 裝好以後，再按兩下 啟動.bat。
+  echo.
+  pause
+  exit /b 1
+)
+".venv\Scripts\python.exe" -m web.server --open %*
+if errorlevel 1 (
+  echo.
+  echo Ledger Room 沒有開起來，原因寫在上面。看不懂的話，把這個視窗拍下來，傳給協助你的人。
+  echo.
+  pause
+  exit /b 1
+)
+"%SystemRoot%\System32\timeout.exe" /t 5 >nul 2>nul
+exit /b 0
