@@ -40,7 +40,7 @@ const ctx = vm.createContext({ document, Image, AbortController, URL, Blob, cons
   localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
   window: { innerWidth: 1366, innerHeight: 768, addEventListener() {} }, setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame() {},
   fetch: (url) => { asked.push(url); return new Promise(() => {}); } });
-for (const f of ["i18n.js", "agent_counts.js", "app.js"]) vm.runInContext(fs.readFileSync(process.argv[1] + "/" + f, "utf8"), ctx, { filename: f });
+for (const f of ["i18n.js", "agent_counts.js", "guess.js", "app.js"]) vm.runInContext(fs.readFileSync(process.argv[1] + "/" + f, "utf8"), ctx, { filename: f });
 const page = (code) => vm.runInContext(code, ctx);
 const S = page("S");
 const key = (k, more = {}) => page("onKey")({ key: k, target: el("BODY"), preventDefault() {}, stopPropagation() {}, ...more });

@@ -405,12 +405,14 @@ def test_longrun_repeat_gives_one_scoring_block_per_pass_and_set(tmp_path, monke
         st = row["stability"][name]
         assert st["complete_passes"] == 2 and st["all_complete_passes_same_scoring"] is True
         assert len(st["rule_f1_values"]) == 1 and st["max_docs_fields_differ_vs_first_pass"] == 0
-    # d4 fails twice in each of the 4 blocks (8 restarts after reader errors), d2 crashes once (1 restart)
+    # d4 fails twice in each of the 4 blocks (8 restarts after reader errors), d2 crashes once (1 restart). When d4's
+    # last failure is also the last thing to happen, the run is over and that worker is not started again (one fewer).
+    n = row["restarts"]
     assert row["docs"] == 24 and row["docs_read"] == 20 and row["docs_not_read_reader_failure"] == 4
-    assert row["crashes"] == 1 and row["restarts"] == 9 and row["restarts_after_reader_error"] == 8
-    assert row["restarts_per_hour"] == pytest.approx(9 * 3600 / row["wall_s"], rel=0.02)
+    assert row["crashes"] == 1 and n in (8, 9) and row["restarts_after_reader_error"] == n - 1
+    assert row["restarts_per_hour"] == pytest.approx(n * 3600 / row["wall_s"], rel=0.02)
     cpu = row["per_device"]["CPU"]
-    assert cpu["docs_read"] == 20 and cpu["docs_not_read_reader_failure"] == 4 and cpu["restarts"] == 9
+    assert cpu["docs_read"] == 20 and cpu["docs_not_read_reader_failure"] == 4 and cpu["restarts"] == n
     assert cpu["crashes_per_hour"] == pytest.approx(3600 / row["wall_s"], rel=0.02)
     assert cpu["reached_1000_docs"] is False and any("< 1,000" in n for n in res["notes"])
     # the reads went to side files, one per block

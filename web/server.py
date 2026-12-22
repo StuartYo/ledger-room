@@ -465,13 +465,15 @@ def run_job(job_id: str, set_name: str, live: bool, user: str, reuse: set[str] |
         save_job(job)
         oplog("run_done", user=user, run_id=job["run_id"], n_exceptions=res["summary"]["n_exceptions"])
     except Stopped:
+        save_job(job | {"status": "stopped"})     # on disk first: once the page sees it stopped, it can be continued
         job["status"] = "stopped"
-        save_job(job)
         oplog("run_stopped", user=job["stopping"], run_id=job["run_id"], n_done=len(job["_done"]), n=job["n"])
     except Exception as e:  # surface the error in the UI
         x = explain(e)
-        job.update(status="error", error=x.zh, error_en=x.en, error_code=x.code, trace=traceback.format_exc()[-2000:])
-        save_job(job)
+        failed = {"status": "error", "error": x.zh, "error_en": x.en, "error_code": x.code,
+                  "trace": traceback.format_exc()[-2000:]}
+        save_job(job | failed)
+        job.update(failed)
         try:
             oplog("run_failed", user=user, run_id=job.get("run_id"), error=f"{type(e).__name__}: {e}"[:300])
         except pipeline.DiskError:
