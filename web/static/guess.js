@@ -22,10 +22,12 @@ const guessBooth = () => !!S.me?.booth;
 const canGuess = () => !guessBooth() && !!S.inbox?.synthetic && !!S.run && S.boxes.some((b) => b.set === GUESS_SET);
 
 async function startGuess() {
+  const mine = G.start = {};           // left before the photos were in: nothing below may bring the game back
   Object.assign(G, { back: S.set, ready: false, failed: false });
   S.screen = "guess";
   try {
     await loadInbox(GUESS_SET);
+    if (G.start !== mine) return;
     if (!canDemo()) throw new Error("no finished check of " + GUESS_SET);
     startDemo();        // whatever is decided after the game stays in this tab
     await Promise.all(QUIZ.flatMap(guessDocs).map(async (d) => {
@@ -34,12 +36,14 @@ async function startGuess() {
       await m.decode();
       G.img[d] = m;     // the element itself goes on screen later, so nothing is fetched again while someone plays
     }));
+    if (G.start !== mine) return;
     for (const q of QUIZ) for (const d of q.compare ? guessDocs(q) : [q.answer]) {
       G.box[d] = (await j(`api/boxes?run=${encodeURIComponent(S.runId)}&doc=${encodeURIComponent(d)}`)).boxes[q.field];
       if (!G.box[d]) throw new Error("no frame for " + d);
     }
+    if (G.start !== mine) return;
     G.ready = true;
-  } catch (e) { G.failed = true; }
+  } catch (e) { if (G.start !== mine) return; G.failed = true; }
   resetGuess();
 }
 // the next visitor: the first question, no decisions, every list back to how it opens
@@ -53,6 +57,7 @@ function resetGuess() {
   $("#toast").hidden = true;
 }
 async function leaveGuess() {
+  G.start = null;
   S.screen = "queue";
   await loadInbox(G.back || GUESS_SET);
   go("queue");

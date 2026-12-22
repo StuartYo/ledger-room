@@ -250,9 +250,9 @@ async function toggleUnmask() {
   if (!reason || reason.trim().length < 4) return;
   try {
     const b = await post("api/unmask", { run: S.runId, reason: reason.trim() });
-    S.unmasked = S.runId;
-    setTimeout(() => { if (S.unmasked === b.run) { S.unmasked = null; loadRun(S.runId); } }, b.expires_s * 1000);
-    await loadRun(S.runId);
+    S.unmasked = b.run;
+    setTimeout(() => { if (S.unmasked === b.run) { S.unmasked = null; if (S.runId === b.run) loadRun(b.run); } }, b.expires_s * 1000);
+    if (S.runId === b.run) await loadRun(b.run);
   } catch (e) { window.alert(e.message || t("notAllowed")); }
 }
 
@@ -390,35 +390,47 @@ function renderStatus() {
 
 // a run id is the inbox's whole name and the time: acme-2's runs also start with "acme-"
 const isRunOf = (run, set) => run.startsWith(set + "-") && /^\d{8}-\d{6}(-|$)/.test(run.slice(set.length + 1));
+// Every answer from the server can arrive after the person has gone on to another inbox: whatever waits for one checks
+// that it is still the inbox (S.set) or the check (S.runId) it asked for, or one company's vouchers show up under another
 async function loadInbox(set) {
+  S.job = null; following = null; S.interrupted = [];
   S.demo = false; S.demoRun = null; S.result = null;
   if (S.screen === "result") S.screen = S.page;
   S.set = set; S.client = "ALL"; S.run = null; S.runId = null; S.jobEnd = null; S.focus = 0; S.collapsed.clear(); S.last = null;
   S.unreadOpen = null; S.unreadAll = false;
   S.review = { decisions: {}, exports: [], status: {}, blocking: [] };
   if (S.screen === "review") { S.screen = S.page; S.view = null; }
-  S.inbox = await j(`api/inbox?set=${encodeURIComponent(set)}`);
+  const inbox = await j(`api/inbox?set=${encodeURIComponent(set)}`), runs = await j("api/runs");
+  if (S.set !== set) return;
+  S.inbox = inbox;
   $("#synthTag").hidden = !S.inbox.synthetic;
-  const runs = await j("api/runs");
   S.runs = runs.filter((r) => isRunOf(r, set));
   const pick = S.runs[0] || (runs.includes("eval-" + set) ? "eval-" + set : null);
-  if (pick) await loadRun(pick); else renderAll();
-  await checkJobs();
+  if (pick) await loadRun(pick);
+  else { renderAll(); if (S.screen === "log") renderLog(); }
+  if (S.set === set) await checkJobs();
 }
 async function loadRun(runId) {
   S.runId = runId;
-  S.run = await j(`api/result?run=${encodeURIComponent(runId)}${um()}`);
+  const run = await j(`api/result?run=${encodeURIComponent(runId)}${um()}`);
+  if (S.runId !== runId) return;
+  S.run = run;
   S.runGen = (S.runGen || 0) + 1;
   await loadReview();
+  if (S.runId !== runId) return;
   renderAll();
   showMask();
   if (S.screen === "log") renderLog();
 }
 async function loadReview() {
-  if (!S.runId) return;
-  const keep = S.demo && S.demoRun === S.runId ? { decisions: S.review.decisions, exports: S.review.exports } : null;
-  try { S.review = await j(`api/review?run=${encodeURIComponent(S.runId)}${um()}`); }
-  catch (e) { S.review = { decisions: {}, exports: [], status: {}, blocking: [] }; }
+  const id = S.runId;
+  if (!id) return;
+  const keep = S.demo && S.demoRun === id ? { decisions: S.review.decisions, exports: S.review.exports } : null;
+  let review;
+  try { review = await j(`api/review?run=${encodeURIComponent(id)}${um()}`); }
+  catch (e) { review = { decisions: {}, exports: [], status: {}, blocking: [] }; }
+  if (S.runId !== id) return;
+  S.review = review;
   if (S.demo) {
     // demo mode: the decisions made in this tab stay; another check starts from its real decisions, in this tab only
     if (keep) Object.assign(S.review, keep);
@@ -556,12 +568,12 @@ function undoLast() {
   S.last = null;
   if (L.kind === "agent") {           // take back "do not use the agent's fixes" (or the restore)
     post("api/agent-override", { run: L.run, doc_id: L.doc, action: L.action === "reject" ? "restore" : "reject" })
-      .then(() => loadRun(S.runId)).then(() => toast(t("toastUndone", { n: 1 }))).catch((e) => toast(e.message));
+      .then(() => S.runId === L.run && loadRun(L.run)).then(() => toast(t("toastUndone", { n: 1 }))).catch((e) => toast(e.message));
     return;
   }
   if (L.kind === "correct") {         // put the field back to the value shown before the correction
     post("api/correct", { run: L.run, doc_id: L.doc, field: L.field, value: L.prev == null ? "" : String(L.prev) })
-      .then(() => loadRun(S.runId)).then(() => toast(t("toastUndone", { n: 1 }))).catch((e) => toast(e.message));
+      .then(() => S.runId === L.run && loadRun(L.run)).then(() => toast(t("toastUndone", { n: 1 }))).catch((e) => toast(e.message));
     return;
   }
   const at = Date.now();
@@ -1317,10 +1329,12 @@ async function agentOverride(action) {
   if (S.demo) { toast(t("demoNoAgent")); return; }
   const { d } = viewDoc();
   if (!d || !S.runId) return;
-  try { await post("api/agent-override", { run: S.runId, doc_id: d.doc_id, action }); }
+  const run = S.runId;
+  try { await post("api/agent-override", { run, doc_id: d.doc_id, action }); }
   catch (e) { toast(e.message); return; }
-  S.last = { run: S.runId, kind: "agent", doc: d.doc_id, action };
-  await loadRun(S.runId);
+  if (S.runId !== run) return;
+  S.last = { run, kind: "agent", doc: d.doc_id, action };
+  await loadRun(run);
   toast(t(action === "reject" ? "agRejected" : "agRestored"), undoLast);
 }
 // fit the voucher in the stage, times the zoom
@@ -1519,19 +1533,22 @@ function askMissing(need) {
 async function saveField(field, value, revert) {
   const { d } = viewDoc();
   if (!d || !S.runId) return;
-  const before = field === "doc_type" ? kindOf(d) : d.fields[field], missed = needFields(d).includes(field);
+  const run = S.runId, before = field === "doc_type" ? kindOf(d) : d.fields[field], missed = needFields(d).includes(field);
   let r;
   try {
-    r = await post("api/correct", revert ? { run: S.runId, doc_id: d.doc_id, field, revert: true } : { run: S.runId, doc_id: d.doc_id, field, value });
+    r = await post("api/correct", revert ? { run, doc_id: d.doc_id, field, revert: true } : { run, doc_id: d.doc_id, field, value });
   } catch (e) {
+    if (S.runId !== run) return;
     const msg = e.body?.code ? t("fErr_" + e.body.code) : t("fErrNet");
     if (S.editing) { S.editing.err = msg; renderReview(); } else toast(msg);
     return;
   }
+  if (S.runId !== run) return;
   S.editing = null;
   if (!r.changed) { toast(t("fSame")); renderReview(); return; }
-  S.last = { run: S.runId, kind: "correct", doc: d.doc_id, field, prev: before };
-  await loadRun(S.runId);
+  S.last = { run, kind: "correct", doc: d.doc_id, field, prev: before };
+  await loadRun(run);
+  if (S.runId !== run) return;
   const label = t("f_" + field);
   toast(revert ? t("fReverted", { f: label, v: fmtVal(field, r.value) }) : t("fSaved", { f: label, v: fmtVal(field, r.value) }), undoLast);
   // one missing field filled in: on to the next one, so a voucher nobody could read is typed in one go
@@ -1645,7 +1662,8 @@ async function renderLog() {
   const clear = () => { $("#logTable").innerHTML = ""; $("#opHead").innerHTML = ""; $("#opTable").innerHTML = ""; };
   if (!S.runId) { $("#logHead").innerHTML = `<p class="muted">${esc(t("logNone"))}</p>`; clear(); return; }
   if (S.me && S.me.role !== "admin") { $("#logHead").innerHTML = `<p class="muted">${esc(t("logAdmin"))}</p>`; clear(); return; }
-  const L = await j(`api/audit-log?run=${encodeURIComponent(S.runId)}${um()}`);
+  const run = S.runId, L = await j(`api/audit-log?run=${encodeURIComponent(run)}${um()}`);
+  if (S.runId !== run) return;
   $("#logSub").innerHTML = runFacts(L.entries.find((e) => e.event === "run_start")?.model);
   $("#logHead").innerHTML = verifyBox(L) + `<p class="muted">${esc(t("logPlain"))}</p><details class="how"><summary>${esc(t("howVerified"))}${icon("chevronDown", 14)}</summary><p>${esc(t("logExplain"))}</p></details>`;
   renderOplog();
@@ -1703,7 +1721,9 @@ function ask(title, html, okLabel, setup, cancelLabel) {
 }
 async function confirmRun() {
   if (S.demo) { toast(t("demoNoRun")); return; }
+  const set = S.set;
   await loadFiles();                                    // files may have been added since the page was opened
+  if (S.set !== set) return;
   if (S.inbox.problems?.length) return;
   const n = S.inbox.docs.length, more = newDocs();
   const per = S.run?.summary?.mean_read_s && S.runId?.endsWith("-live") ? S.run.summary.mean_read_s : null;
@@ -1715,18 +1735,23 @@ async function confirmRun() {
   startRun({ live: true, ...(html.includes('id="rereadAll"') && $("#rereadAll").checked ? { reread: true } : {}) });
 }
 async function loadFiles() {
-  try { S.inbox = await j(`api/inbox?set=${encodeURIComponent(S.set)}`); } catch (e) { return; }
+  const set = S.set;
+  let inbox;
+  try { inbox = await j(`api/inbox?set=${encodeURIComponent(set)}`); } catch (e) { return; }
+  if (S.set !== set) return;
+  S.inbox = inbox;
   renderAll();
 }
 async function stopRun() {
-  try { S.job = await post("api/stop", { set: S.set }); renderOverview(); }
+  const set = S.set;
+  try { const job = await post("api/stop", { set }); if (S.set === set) { S.job = job; renderOverview(); } }
   catch (e) { toast(said(e.body) || e.message); }
 }
 async function startRun(opt) {
   S.jobEnd = null;
   try {
-    const job = await post("api/run", { set: S.set, ...opt });
-    followJob(job);
+    const set = S.set, job = await post("api/run", { set, ...opt });
+    if (S.set === set) followJob(job);
   } catch (e) {
     if (e.status === 409 && e.body?.job) followJob(e.body.job);   // already running: join it
     else { toast(said(e.body) || e.message); if (e.body?.problems) loadFiles(); }
@@ -1734,39 +1759,44 @@ async function startRun(opt) {
 }
 async function checkJobs() {
   try {
-    const r = await j(`api/jobs?set=${encodeURIComponent(S.set)}`);
+    const set = S.set, r = await j(`api/jobs?set=${encodeURIComponent(set)}`);
+    if (S.set !== set) return;
     S.interrupted = r.interrupted || [];
     if (r.active && (!S.job || S.job.id !== r.active.id)) followJob(r.active);
     else renderAll();
   } catch (e) { /* offline: the bar says so */ }
 }
-let following = null;
+let following = null;            // the job being watched; picking another inbox stops the watching, not the job
 async function followJob(job) {
   S.job = job; S.interrupted = [];
-  following = job.id;
+  following = job;
   renderAll();
   let wait = 600;
-  while (following === job.id) {
+  while (following === job) {
     await sleep(wait);
     let s;
     try {
       s = await j("api/job/" + job.id);
       wait = 600;
     } catch (e) {
+      if (following !== job) return;
       if (e.status === 404) {          // the server restarted: the check stopped; offer to resume it
         S.job = null; following = null; await checkJobs(); return;
       }
       wait = Math.min(wait * 2, 8000); // no connection: keep trying, more slowly
       continue;
     }
-    if (s.set !== S.set) { S.job = null; following = null; return; }
+    if (following !== job) return;
     S.job = s;
     if (s.status === "done") {
       S.job = null; following = null; S.jobEnd = s;
       const runs = await j("api/runs");
+      if (s.set !== S.set) return;
       S.runs = runs.filter((r) => isRunOf(r, S.set));
       await loadFiles();
+      if (s.set !== S.set) return;
       await loadRun(s.run_id); status();
+      if (S.runId !== s.run_id) return;
       S.jobEnd = s; renderAll();
       // the one voucher that was read again: back to it, unless the person went on to something else
       const back = S.back; S.back = null;
@@ -1834,7 +1864,9 @@ async function realExport(kind) {
   let r;
   try { r = await j(`api/export?run=${encodeURIComponent(run)}&format=both${um()}`); } catch (e) { toast(said(e.body) || t("expFail")); return; }
   saveFile(r[kind]);
+  if (S.runId !== run) return;
   await loadReview();
+  if (S.runId !== run) return;
   const ex = lastExport();
   showResult({ demo: false, run, counts: exportCounts(), media: r.csv,
     files: [{ ...r.xlsx, note: "resXlsxNote" }, { ...r.csv, note: "resMediaNote" },

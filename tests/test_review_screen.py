@@ -435,3 +435,58 @@ def test_an_earlier_export_is_not_called_a_filing():
         assert r["v"] == "以前報過或匯出過"
         assert "真的報過" in r["check"] and "這張不報" in r["check"] and "照這樣報" in r["check"]
     assert "line" not in filed and "2026-11-02" in exported["line"] and "不一定真的報了" in exported["line"]
+
+
+SLOW_SERVER = r"""
+const asks = [];        // every request waits here until the test answers it
+ctx.fetch = (url) => new Promise((done) => asks.push({ url, done }));
+const RUNS = ["alpha-20261101-000000-live"];
+const doc = { doc_id: "H1", client_id: "H", image: "H1", provenance: {}, fields: {} };
+const body = (url) => {
+  const set = new URLSearchParams(url.split("?")[1]).get("set");
+  if (url.startsWith("api/inbox?")) return { set, synthetic: false, docs: set === "alpha" ? [doc] : [], clients: [{ id: set, name: set }] };
+  if (url === "api/runs") return RUNS;
+  if (url.startsWith("api/result")) return { run_id: RUNS[0], docs: [doc], exceptions: [], summary: { n_docs: 1 } };
+  if (url.startsWith("api/review")) return { decisions: {}, exports: [], status: {}, blocking: [] };
+  return { active: null, interrupted: [] };
+};
+const answer = async (pick = () => true) => { for (let k = 0; k < 12; k++) { for (const a of asks.splice(0)) pick(a) ? a.done({ ok: true, status: 200, json: async () => body(a.url) }) : asks.push(a); await tick(); } };
+S.me = { user: "amy", role: "admin" };
+S.boxes = [{ set: "alpha" }, { set: "beta" }];
+const seen = () => ({ set: S.set, inbox: S.inbox?.set, run: S.runId, docs: S.run?.docs.length ?? 0, job: S.job?.id ?? null });
+"""
+
+
+@pytest.mark.parametrize("held", ["api/inbox?set=alpha", "api/runs", "api/result", "api/review", "api/jobs?set=alpha"])
+def test_a_slow_answer_for_one_company_never_lands_under_the_next(held):
+    """Found on a fresh install: the first inbox was still loading when another was picked, and its 51 vouchers were
+    listed under the new company's name."""
+    r = run(SLOW_SERVER + 'const held = ' + json.dumps(held) + r""";
+      page('loadInbox("alpha")');
+      await answer((a) => !a.url.startsWith(held));       // stuck at this request
+      const stuck = asks.splice(0);
+      page('loadInbox("beta")'); await answer();
+      asks.push(...stuck); await answer();                 // the late answer comes in last
+      return { stuck: stuck.length, ...seen() };""")
+    assert r == {"stuck": r["stuck"], "set": "beta", "inbox": "beta", "run": None, "docs": 0, "job": None}
+    assert r["stuck"]
+
+
+def test_a_check_running_for_one_company_is_not_shown_under_the_next():
+    r = run(SLOW_SERVER + r"""
+      page('loadInbox("alpha")'); await answer();
+      page('followJob({ id: "7", set: "alpha", live: true, status: "reading", i: 3, n: 9 })');
+      const before = seen().job;
+      page('loadInbox("beta")'); await answer();
+      return { before, ...seen() };""")
+    assert r["before"] == "7" and r["job"] is None and r["inbox"] == "beta"
+
+
+def test_leaving_the_game_while_it_loads_does_not_bring_it_back():
+    r = run(SLOW_SERVER + r"""
+      S.boxes = [{ set: "demo" }, { set: "beta" }]; RUNS.push("demo-20261101-000000-sample");
+      page('loadInbox("beta")'); await answer();
+      page("startGuess()"); await answer((a) => !a.url.startsWith("api/result"));
+      page("leaveGuess()"); await answer();
+      return { screen: S.screen, demo: !!S.demo, ...seen() };""")
+    assert r["screen"] == "queue" and r["set"] == r["inbox"] == "beta" and not r["demo"]
