@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # allow `python web/server.py`
 
 from ledger_room import agent as agentlib  # noqa: E402
-from ledger_room import corrections, export, keys, pipeline, privacy  # noqa: E402
+from ledger_room import corrections, export, keys, period_check, pipeline, privacy, rules, voucher_export  # noqa: E402
 from ledger_room.pipeline import DATA, OUT, AuditLog  # noqa: E402
 from web import users as userdb  # noqa: E402
 
@@ -317,13 +317,16 @@ def review_log(run: str) -> AuditLog:
 
 
 def carry_over_decisions(set_name: str, run_id: str, result: dict) -> int:
-    """A new check of the same inbox keeps the reviewers' decisions from the last check that has any, for each voucher
-    whose issues are the same rules as before (a voucher with a new or a different issue is decided again). Each
-    carried decision is a new entry in this run's review log, naming the earlier run and who decided."""
+    """A new check of the same inbox keeps what the reviewers did on the last check they worked on: the values they typed,
+    the agent fixes they rejected and their decisions. Only for the same photo (SHA-256 in both audit logs): a typed value
+    only over the same machine reading, a decision only when every reading and every rule is the same as before. Each
+    carried item is a new entry in this run's review log, naming the earlier run and who did it. A typed value that no
+    longer sits on the same reading is not carried; the voucher then waits for a person. Returns the decisions carried."""
     rd = OUT / "runs"
     prev = None
     for p in sorted(rd.glob(f"{set_name}-*/review.jsonl"), reverse=True):
-        if p.parent.name != run_id and (p.parent / "result.json").exists() and review_state(p.parent.name)[0]:
+        if (p.parent.name != run_id and (p.parent / "result.json").exists()
+                and any(e.get("event") in ("review", "correct", "agent_override") for e in review_entries(p.parent.name))):
             prev = p.parent.name
             break
     if prev is None:
@@ -340,15 +343,59 @@ def carry_over_decisions(set_name: str, run_id: str, result: dict) -> int:
             out.setdefault(e.get("doc_id"), set()).add(e.get("rule_id"))
         return {k: frozenset(v) for k, v in out.items()}
 
+    def by_id(r: dict) -> dict[str, dict]:
+        return {d["doc_id"]: d for d in r.get("docs", []) if isinstance(d.get("fields"), dict)}
+
+    def photos(run: str) -> dict[str, str]:
+        return {e["doc_id"]: e.get("sha256") or f"unreadable in {run}" for e in review_entries(run, "audit_log.jsonl")
+                if e.get("event") == "doc_read"}
+
+    def carry(event: str, was: dict, **kw) -> None:
+        review_log(run_id).add(event, note=was.get("note") or "", user=was.get("user"), role="carried over",
+                               carried_from=prev, **kw)
+
+    sha_old, sha_new = photos(prev), photos(run_id)
+    same_photo = {k for k in by_id(old).keys() & by_id(result).keys() if sha_old.get(k) == sha_new.get(k)}
+    agent_old, agent_new = ({k: ((d.get("agent") or {}).get("accepted"), (d.get("agent") or {}).get("machine"))
+                             for k, d in by_id(r).items()} for r in (old, result))
+    for doc, o in overrides_of(prev).items():
+        if doc in same_photo and agent_old[doc] == agent_new[doc]:
+            carry("agent_override", o, doc_id=doc, action="reject", accepted=agent_new[doc][0], machine=agent_new[doc][1])
+    docs_old, docs_new = by_id(base_result(old, prev)), by_id(base_result(result, run_id))
+    n_fields, reread = 0, []
+    for doc, cs in corrections_of(prev).items():
+        for f, c in cs.items() if doc in same_photo else ():
+            read = corrections.reading(docs_new[doc], f)
+            if read == corrections.reading(docs_old[doc], f):
+                carry("correct", c, doc_id=doc, field=f, old=read, new=c["new"], previous=read, corrected_at=c.get("ts"))
+                n_fields += 1
+            elif read != c["new"]:
+                reread.append((doc, f, c["new"], read))
+    if reread:      # no rule may object to the new reading, so say that a person had typed something else
+        for doc, f, typed, read in reread:
+            d = docs_new[doc]
+            e = rules.Exception_(doc, d["client_id"], "READ_REVIEW", "review",
+                                 f"On the earlier check a reviewer changed this field to {typed}; this time it was read as "
+                                 f"{read}. Check it by eye.", [f], confidence="low")
+            result["exceptions"].append({**e.to_dict(), "evidence": corrections._evidence(e, d), "image": d.get("image"),
+                                         "image_size": d.get("image_size")})
+        result["summary"]["n_exceptions"] = len(result["exceptions"])
+        (rd / run_id / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+
     before, now = rules_by_doc(old), rules_by_doc(result)
     n = 0
     for doc, d in old_dec.items():
-        if doc in now and now[doc] == before.get(doc):
-            review_log(run_id).add("review", doc_id=doc, decision=d["decision"], note=d.get("note") or "",
-                                   user=d.get("user"), role="carried over", carried_from=prev, decided_at=d.get("ts"))
+        if doc in docs_new:
+            same = doc in same_photo and all(
+                corrections.reading(docs_old[doc], f) == corrections.reading(docs_new[doc], f)
+                for f in corrections.EDITABLE)
+        else:
+            same = doc in now               # a line of the platform download
+        if same and now.get(doc) == before.get(doc):
+            carry("review", d, doc_id=doc, decision=d["decision"], decided_at=d.get("ts"))
             n += 1
-    if n:
-        oplog("review_carried_over", run_id=run_id, from_run=prev, n=n)
+    if n or n_fields:
+        oplog("review_carried_over", run_id=run_id, from_run=prev, n=n, n_fields=n_fields)
     return n
 
 
@@ -372,8 +419,8 @@ def review_state(run: str) -> tuple[dict[str, dict], list[dict]]:
     return dec, exports
 
 
-def review_entries(run: str) -> list[dict]:
-    p = OUT / "runs" / run / "review.jsonl"
+def review_entries(run: str, log: str = "review.jsonl") -> list[dict]:
+    p = OUT / "runs" / run / log
     out = []
     for line in AuditLog.lines(p) if p.exists() else []:
         try:
@@ -402,6 +449,11 @@ _EFF: dict[str, tuple] = {}   # run -> ((review log size, mtime, result summary)
 
 
 def effective_result(result: dict, run: str) -> dict:
+    """The corrected result (corrected_result), compared with what has been exported for other periods since the check."""
+    return period_check.with_exports(corrected_result(result, run))
+
+
+def corrected_result(result: dict, run: str) -> dict:
     """result.json with the reviewers' field corrections applied and the rules checked again (corrections.apply).
     The last answer per run is kept until the review log changes (a check of the rules takes a few tenths of a second)."""
     lp = OUT / "runs" / run / "review.jsonl"
@@ -416,6 +468,23 @@ def effective_result(result: dict, run: str) -> dict:
     out = corrections.apply(base_result(result, run), corrections_of(run))
     _EFF[run] = (sig, out)
     return out
+
+
+def standing_decisions(result: dict, run: str) -> dict[str, dict]:
+    """review_state's decisions without the "file it" ones that have no effect (any more): the voucher misses a field, or
+    another period's export has claimed it since."""
+    missing = missing_of(result)
+    late = {e["doc_id"]: e["exported_at"] for e in result.get("exceptions", []) if e.get("exported_at")}
+    return {k: v for k, v in review_state(run)[0].items()
+            if v["decision"] not in ("confirm", "nondeductible") or (k not in missing and (v["ts"] or "") >= late.get(k, ""))}
+
+
+def missing_of(result: dict) -> dict[str, list[str]]:
+    """{doc_id: fields still needed before it can be filed} (export.missing_fields); a result without fields has none."""
+    try:
+        return export.missing_fields(result)
+    except (KeyError, TypeError, ValueError):
+        return {}
 
 
 class H(BaseHTTPRequestHandler):
@@ -608,18 +677,20 @@ class H(BaseHTTPRequestHandler):
             if rp is None:
                 return self._json({"error": "not found"}, 404)
             result = effective_result(json.loads(rp.read_text(encoding="utf-8")), run)
-            dec, exports = review_state(run)
+            exports = review_state(run)[1]
             try:
                 status = {r["doc_id"]: r["status"] for r in export.rows(result)}
             except (KeyError, TypeError, ValueError):
                 status = {}
+            missing = missing_of(result)
+            dec = standing_decisions(result, run)
             if not (q.get("unmask") == "1" and self._unmasked(s, run)):
                 names = privacy.personal_names(result) if "docs" in result else ()
                 dec = {k: privacy.mask_entries([v], names)[0] for k, v in dec.items()}
             lp = OUT / "runs" / run / "review.jsonl"
             v = AuditLog.verify_detail(lp, keys.audit_key(create=False), head=True) if lp.exists() else None
-            return self._json({"decisions": dec, "exports": exports, "status": status, "corrections": corrections_of(run),
-                               "agent_overrides": overrides_of(run),
+            return self._json({"decisions": dec, "exports": exports, "status": status, "missing": missing,
+                               "corrections": corrections_of(run), "agent_overrides": overrides_of(run),
                                "blocking": sorted(export.BLOCKING),
                                "log_ok": None if v is None else bool(v["chain_ok"] and v["mac_ok"] is not False
                                                                       and v.get("tail_ok") is not False)})
@@ -656,26 +727,30 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/export":
             run = q.get("run", "")
             clear = q.get("unmask") == "1" and self._unmasked(s, run)
-            oplog("export_media_csv", user=s["user"], run_id=run, ip=self._ip(), masked=not clear)
+            fmt = "xlsx" if q.get("format") == "xlsx" else "csv"
+            oplog("export_media_csv", user=s["user"], run_id=run, ip=self._ip(), masked=not clear, format=fmt)
             rp = self._inside(OUT / "runs" / run / "result.json", OUT / "runs")
             result = json.loads(rp.read_text(encoding="utf-8")) if rp is not None else {}
             if "docs" in result and "clients" in result:
                 result = effective_result(result, run)     # the reviewers' field corrections, rules checked again
                 # the reviewers' decisions (review.jsonl) applied; the export itself goes into that log too
-                dec, _ = review_state(run)
                 review = {k: {"decision": v["decision"], "user": v["user"], "note": v.get("note") or ""}
-                          for k, v in dec.items()}
+                          for k, v in standing_decisions(result, run).items()}
                 text = export.reviewed_csv_text(result, review)
                 counts: dict[str, int] = {}
                 for r in export.rows(result, review):
                     counts[r["status"]] = counts.get(r["status"], 0) + 1
                 review_log(run).add("export", user=s["user"], counts=counts, reviewed=len(review), masked=not clear,
-                                    corrected_fields=result.get("summary", {}).get("n_corrected_fields", 0))
+                                    corrected_fields=result.get("summary", {}).get("n_corrected_fields", 0),
+                                    # what the next period is compared with (period_check.load_exported)
+                                    set=result.get("summary", {}).get("set") or run,
+                                    filed=period_check.export_record(result, review))
                 if not clear:
                     text = privacy.mask_csv(text, privacy.personal_names(result))
-                b = text.encode("utf-8")
-                name = f"ledger_room_{run}_media_reviewed{'' if clear else '_masked'}.csv"
-                self._headers("text/csv; charset=utf-8", len(b), 200, {"Content-Disposition": attachment(name)})
+                b = voucher_export.csv_as_xlsx(text) if fmt == "xlsx" else text.encode("utf-8")
+                name = f"ledger_room_{run}_media_reviewed{'' if clear else '_masked'}.{fmt}"
+                ctype = voucher_export.XLSX_TYPE if fmt == "xlsx" else "text/csv; charset=utf-8"
+                self._headers(ctype, len(b), 200, {"Content-Disposition": attachment(name)})
                 self.wfile.write(b)
                 return
             name = f"ledger_room_{run}_media{'' if clear else '_masked'}.csv"
@@ -814,9 +889,10 @@ class H(BaseHTTPRequestHandler):
             return self._json({"error": "unknown document"}, 400)
         if field not in corrections.EDITABLE:
             return self._json({"error": "this field cannot be corrected", "code": "field"}, 400)
-        old = d0["fields"].get(field)
+        old = corrections.reading(d0, field)
+        kind = corrections.reading(next(d for d in corrected_result(stored, run)["docs"] if d["doc_id"] == doc), "doc_type")
         try:
-            new = old if body.get("revert") is True else corrections.normalize(field, body.get("value"))
+            new = old if body.get("revert") is True else corrections.normalize(field, body.get("value"), kind)
         except corrections.Invalid as e:
             return self._json({"error": str(e), "code": e.code}, 400)
         with REVIEW_LOCK:       # one correction at a time per server: "previous" must be the value shown before it
@@ -840,8 +916,9 @@ class H(BaseHTTPRequestHandler):
             status = next((r["status"] for r in export.rows(eff) if r["doc_id"] == doc), None)
         except (KeyError, TypeError, ValueError):
             status = None
-        out = {"ok": True, "changed": changed, "doc_id": doc, "field": field, "value": d["fields"].get(field),
-               "machine": old, "corrections": d.get("corrections") or {}, "exceptions": exs, "status": status}
+        out = {"ok": True, "changed": changed, "doc_id": doc, "field": field, "value": corrections.reading(d, field),
+               "machine": old, "corrections": d.get("corrections") or {}, "exceptions": exs, "status": status,
+               "missing": missing_of(eff).get(doc, [])}
         if not self._unmasked(s, run):
             names = privacy.personal_names(result)
             out["exceptions"] = privacy.mask_entries(exs, names)
@@ -989,6 +1066,10 @@ class H(BaseHTTPRequestHandler):
                      | {e.get("doc_id") for e in (result.get("period_check") or {}).get("exceptions", [])})
             if doc not in known:
                 return self._json({"error": "unknown document"}, 400)
+            missing = missing_of(effective_result(result, run)).get(doc)
+            if missing and decision in ("confirm", "nondeductible"):
+                return self._json({"error": "still missing: " + ", ".join(missing), "missing": missing,
+                                   "code": "zero_tax" if missing == ["tax_type"] else "missing_fields"}, 409)
             review_log(run).add("review", doc_id=doc, decision=decision, note=note, user=s["user"], role=s["role"])
             oplog("review", user=s["user"], run_id=run, doc_id=doc, decision=decision, ip=self._ip())
             return self._json({"ok": True, "doc_id": doc, "decision": decision, "user": s["user"]})

@@ -5,14 +5,16 @@ Before a VAT return goes out, a bookkeeper has, per client and period:
     client, no item names;
   - optionally a carrier export with item names (einvoice.read_platform_csv), placed next to the download;
   - the paper vouchers, photographed and read (a pipeline result: pipeline.audit or its result.json);
-  - the media files the firm already filed for earlier periods (the history).
+  - the media files the firm already filed for earlier periods, and what this program exported for other periods (the
+    history).
 check_period() runs one set of checks across all of them and says, per voucher, whether it can be booked as it is
 ("ready"), must wait for a person ("held"), is booked from its platform line instead of the photo ("on_platform"),
 or is a voided platform line that is left out ("left_out").
 
 Checks added here (rules.RULES has the citations):
   DUP_PRIOR_FILING          an invoice about to be claimed (a platform line, or a paper line that would be filed)
-                            whose number and seller are already in an earlier filed media file (VAT Act Art. 51(1)(5)).
+                            whose number and seller are already in an earlier filed media file, or in this program's
+                            own last export of another period (VAT Act Art. 51(1)(5)).
                             Invoice tracks are reused across years, so the seller UBN must match too; without a seller
                             UBN on either side the number alone decides.
   PLATFORM_AMOUNT_DIFF      a photographed invoice whose number is on the client's own download (IN_PLATFORM) but whose
@@ -36,6 +38,7 @@ Not checked, and why (also in the report under "not_checked"):
 """
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from pathlib import Path
 
@@ -69,6 +72,41 @@ def load_filed(client, *, root: Path | None = None, files=None) -> dict:
     return out
 
 
+def export_record(result: dict, review: dict[str, dict]) -> dict:
+    """{client UBN: {"period", "vouchers": [[number, seller UBN], ...]}}: the lines this export releases for filing, for
+    its entry in the run's review log. A client with no line is listed too: the last export of a period replaces the
+    ones before it."""
+    out = {c["ubn"]: {"period": c.get("period"), "vouchers": []} for c in result["clients"]}
+    docs = {d["doc_id"]: d for d in result["docs"]}
+    for r in export.rows(result, review):
+        if r["status"] == "READY":
+            out[r["client_ubn"]]["vouchers"].append([_paper_no(docs[r["doc_id"]]), r["seller_ubn"] or None])
+    return out
+
+
+def load_exported(client) -> list[dict]:
+    """Vouchers this program exported for the client in OTHER periods: the last export of each inbox and period, from the
+    runs' review logs. An export of the same period is left out, so exporting again is never a duplicate of itself."""
+    from . import pipeline
+    ubn, period = client.get("ubn"), client.get("period")
+    last: dict[tuple, dict] = {}
+    for p in (pipeline.OUT / "runs").glob("*/review.jsonl"):
+        for line in pipeline.AuditLog.lines(p):
+            if '"filed"' not in line:
+                continue
+            try:
+                e = json.loads(line)
+                f = e["filed"][ubn]
+                key = (e.get("set"), *f["period"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if e.get("event") == "export" and (key not in last or last[key]["ts"] <= e["ts"]):
+                last[key] = {"ts": e["ts"], **f}
+    return [{"voucher_no": no, "seller_ubn": seller, "period": f["period"], "exported_at": f["ts"]}
+            for f in last.values() if period and (f["period"][1] < period[0] or f["period"][0] > period[1])
+            for no, seller in f["vouchers"]]
+
+
 def load_carrier(client, *, root: Path | None = None, files=None) -> list[einvoice.EInvoice]:
     """Carrier exports (*.csv) next to the client's platform download: <root>/<client UBN>/**/*.csv."""
     ubn = plat._client_ubn(client)
@@ -92,7 +130,52 @@ def _net(r: dict) -> int:
 
 
 def _vkey(r: dict) -> str | None:
-    return r.get("invoice_no") or r.get("other_voucher_no") or r.get("customs_no")
+    return r.get("invoice_no") or r.get("other_voucher_no") or r.get("customs_no") or r.get("voucher_no")
+
+
+def _paper_no(d: dict) -> str | None:
+    """A paper voucher's number: an invoice number, or the number of a ticket or a customs certificate."""
+    return export.voucher_no(d["fields"], export.doc_voucher_kind(d)) or None
+
+
+def _prior_filing(v: dict, records: list[dict]) -> dict | None:
+    """DUP_PRIOR_FILING when the voucher is in the history (load_filed and load_exported records)."""
+    no = _vkey(v)
+    r = next((r for r in records if no and _vkey(r) == no
+              and (not v["seller_ubn"] or not r["seller_ubn"] or r["seller_ubn"] == v["seller_ubn"])), None)
+    if r is None:
+        return None
+    sure = bool(v["seller_ubn"] and r["seller_ubn"])
+    if "exported_at" in r:
+        where = (f"was already exported from Ledger Room for the period {r['period'][0]}..{r['period'][1]} "
+                 f"(on {r['exported_at'][:10]})")
+    else:
+        where = (f"is already in a filed media file ({Path(r['file']).parent.name}/{Path(r['file']).name}, data month "
+                 f"{r['month']}, NT${_total(r):,})")
+    e = _exc(v, "DUP_PRIOR_FILING", "high",
+             f"Invoice {no}" + (f" from {v['seller_ubn']} " if sure else " ") + where
+             + ("" if sure else " (number only: no seller UBN to compare)")
+             + ". Claiming it again would claim the same input tax twice.", fields=["invoice_no", "seller_ubn"])
+    if "exported_at" in r:
+        e["exported_at"] = r["exported_at"]
+    return e
+
+
+def with_exports(result: dict) -> dict:
+    """The result with DUP_PRIOR_FILING for paper vouchers that another period's export released after this check ran."""
+    if "docs" not in result or "clients" not in result:
+        return result
+    history = {c["id"]: load_exported(c) for c in result["clients"]}
+    if not any(history.values()):
+        return result
+    known = {e["doc_id"] for e in (result.get("period_check") or {}).get("exceptions", [])
+             if e["rule_id"] == "DUP_PRIOR_FILING"}
+    filed = {r["doc_id"] for r in export.rows(result) if r["status"] in ("READY", "HOLD")}
+    late = [_prior_filing({"id": d["doc_id"], "client_id": d["client_id"], "side": "paper", "image": d.get("image"),
+                           "voucher_no": _paper_no(d), "seller_ubn": d["fields"].get("seller_ubn")},
+                          history[d["client_id"]])
+            for d in result["docs"] if d["doc_id"] in filed - known]
+    return {**result, "exceptions": result["exceptions"] + [e for e in late if e]}
 
 
 # ---------------------------------------------------------------------------------------------------- the check
@@ -113,7 +196,8 @@ def check_period(clients, *, paper: dict | None = None, platform_root: Path | No
                  carrier: dict | None = None) -> dict:
     """clients: {id: client} or a list (each with "id", "ubn", "period"). paper: a pipeline result (result.json) for the
     same clients, or None. platform / filed / carrier: {client_id: ...} to pass data in directly; otherwise read from
-    platform_root (default data/platform) and filed_root (default data/filed). Returns the report dict."""
+    platform_root (default data/platform) and filed_root (default data/filed); a caller that brings its own filed
+    history gets only that, without this program's own exports. Returns the report dict."""
     cl = clients if isinstance(clients, dict) else {c["id"]: c for c in clients}
     vouchers: list[dict] = []
     excs: list[dict] = []
@@ -124,7 +208,7 @@ def check_period(clients, *, paper: dict | None = None, platform_root: Path | No
     for cid, c in cl.items():
         p = (platform or {}).get(cid) or plat.load_client(c, c.get("period"), root=platform_root)
         fl = (filed or {}).get(cid) or load_filed(c, root=filed_root)
-        filed_by[cid] = fl
+        filed_by[cid] = fl["input"] + (load_exported(c) if filed is None and filed_root is None else [])
         car = (carrier or {}).get(cid)
         if car is None:
             car = load_carrier(c, root=platform_root)
@@ -210,6 +294,7 @@ def check_period(clients, *, paper: dict | None = None, platform_root: Path | No
             utility = "UTILITY_BILL_PLATFORM" in ids
             v = {"id": d["doc_id"], "client_id": d["client_id"], "side": "paper", "image": d.get("image"),
                  "invoice_no": None if utility else rules.norm_invoice_no(f.get("invoice_no")),
+                 "voucher_no": None if utility or not f else _paper_no(d),
                  "seller_ubn": f.get("seller_ubn"), "buyer_ubn": f.get("buyer_ubn"), "total": f.get("total"),
                  "net": f.get("net"), "tax": f.get("tax"), "status": row.get("status"), "existing": sorted(ids),
                  "filed": row.get("status") in ("READY", "HOLD")}
@@ -233,20 +318,11 @@ def check_period(clients, *, paper: dict | None = None, platform_root: Path | No
 
     # ---- DUP_PRIOR_FILING (both sides): only vouchers that would be filed this period
     for v in vouchers:
-        if not v.get("filed") or v.get("kind") or not v.get("invoice_no"):
+        if not v.get("filed") or v.get("kind"):
             continue
-        hits = [r for r in filed_by.get(v["client_id"], {}).get("input", []) if r["invoice_no"] == v["invoice_no"]]
-        same = [r for r in hits if not v["seller_ubn"] or not r["seller_ubn"] or r["seller_ubn"] == v["seller_ubn"]]
-        if same:
-            r = same[0]
-            sure = bool(v["seller_ubn"] and r["seller_ubn"])
-            excs.append(_exc(v, "DUP_PRIOR_FILING", "high",
-                             f"Invoice {v['invoice_no']}" + (f" from {v['seller_ubn']}" if sure else "")
-                             + f" is already in a filed media file ({Path(r['file']).parent.name}/"
-                             f"{Path(r['file']).name}, data month {r['month']}, NT${_total(r):,})"
-                             + ("" if sure else " (number only: no seller UBN to compare)")
-                             + ". Claiming it again would claim the same input tax twice.",
-                             fields=["invoice_no", "seller_ubn"]))
+        e = _prior_filing(v, filed_by.get(v["client_id"], []))
+        if e:
+            excs.append(e)
 
     # ---- DUP_CROSS_CLIENT with at least one platform line (paper-paper pairs are already in the paper run)
     by_no: dict[str, list[dict]] = defaultdict(list)

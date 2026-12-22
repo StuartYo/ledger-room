@@ -96,7 +96,7 @@ const I18N = {
     // fields
     f_doc_type: "類型", f_invoice_no: "發票號碼", f_date: "日期", f_invoice_period: "發票期別", f_seller_name: "賣方",
     f_seller_ubn: "賣方統編", f_buyer_name: "買方", f_buyer_ubn: "買方統編", f_items: "品項", f_net: "銷售額",
-    f_tax: "稅額", f_total: "總計", f_note: "備註", f_category: "類別（模型判斷）",
+    f_tax: "稅額", f_total: "總計", f_note: "備註", f_category: "類別（模型判斷）", f_tax_type: "課稅別",
 
     // decisions: toasts, group decisions
     toastOne: "{c}：{d}", toastGroup: "{n} 張已決定為「{d}」", toastUndone: "已復原 {n} 張", undo: "復原", taken: "已收回決定",
@@ -110,6 +110,7 @@ const I18N = {
     fEmpty: "（空白）", fInputAria: "改 {f}",
     fErr_amount: "金額要是整數，例如 4652 或 4,652", fErr_invoice_no: "發票號碼是 2 個英文字母加 8 個數字，例如 AB12345678",
     fErr_ubn: "統一編號是 8 個數字", fErr_date: "日期寫成 2026-09-14 或 115/09/14", fErr_field: "這一欄不能在這裡改",
+    fErr_doc_type: "類型請從清單裡選", fErr_voucher_no: "票號最多 10 個英文字母或數字", fErr_customs_no: "繳納證號碼是 14 個英文字母或數字",
     fErr_format: "格式不對", fErrNet: "沒有存進去（連不到這台電腦），請再試一次",
     editHint: "底線的欄位讀錯可以改（點一下或按 C）。原本讀到的值會留著，改動寫進紀錄。",
     boxMoved: "（人改過）",
@@ -122,6 +123,9 @@ const I18N = {
     ev_log_tail_broken: "紀錄尾端不完整", ev_cached: "沿用",
     gdTitle: "整組決定：{r}", gdBody: "這一組有 {n} 張還沒決定。每一張都會用你的名字寫進紀錄，按「復原」可以收回。",
     gdPick: "全部決定為", gdGo: "決定這 {n} 張", gdMore: "還有 {n} 張", saveFail: "這個決定沒有存進去：{e}",
+    // /api/review refuses "checked OK" (409): e.body.code
+    dErr_missing_fields: "還缺{f}。先照紙本補上，才能選「核對無誤」",
+    dErr_zero_tax: "稅額是 0，還不能放進申報檔。紙本有印稅額就填上；真的是免稅或零稅率，選「剔除」，另外人工輸入",
 
     // key bar
     kMove: "上下張", kDecide: "決定", kOpen: "打開", kGroup: "依原因分組", kDecideGroup: "整組決定", kSearch: "搜尋",
@@ -148,7 +152,7 @@ const I18N = {
     confirmExpTitle: "匯出這一期的申報資料",
     expReady: "進申報檔", expNonded: "其中不得扣抵", expExclude: "剔除", expDefer: "留到下期", expNotIn: "本來就不入申報",
     expHold: "還沒決定", expNote: "下載的是覆核用 CSV，欄位照進項媒體申報檔排，記帳士簽核前還是要逐筆看過。",
-    expAgain: "這一期 {when}已由 {who} 匯出過，再匯出會產生新的檔案。", expGo: "下載 CSV", expSummary: "另外下載：401 免用發票收據合計",
+    expAgain: "這一期 {when}已由 {who} 匯出過，再匯出會產生新的檔案。", expGo: "下載 CSV", expXlsx: "下載 Excel 檔（統編和發票號碼開頭的 0 不會不見）", expSummary: "另外下載：401 免用發票收據合計",
     expLocked: "還有 {n} 張必須決定。決定完才能匯出。", expNoRun: "這一期還沒檢查，沒有東西可以匯出。",
     loginTitle: "登入 Ledger Room", loginSub: "請向事務所管理員索取帳號。", user: "帳號", password: "密碼", signIn: "登入",
     loginFail: "登入失敗",
@@ -313,7 +317,7 @@ const I18N = {
 
     f_doc_type: "Type", f_invoice_no: "Invoice no.", f_date: "Date", f_invoice_period: "Period header", f_seller_name: "Seller",
     f_seller_ubn: "Seller tax ID", f_buyer_name: "Buyer", f_buyer_ubn: "Buyer tax ID", f_items: "Items", f_net: "Net",
-    f_tax: "Tax", f_total: "Total", f_note: "Note", f_category: "Category (model)",
+    f_tax: "Tax", f_total: "Total", f_note: "Note", f_category: "Category (model)", f_tax_type: "Tax type (課稅別)",
 
     toastOne: "{c}: {d}", toastGroup: "{n} vouchers marked {d}", toastUndone: "Undone: {n} restored", undo: "Undo", taken: "decision taken back",
     paperHint: "Check the paper: click a field that was read wrong to correct it; the rules run again",
@@ -325,6 +329,8 @@ const I18N = {
     fEmpty: "(blank)", fInputAria: "Correct {f}",
     fErr_amount: "An amount is a whole number, e.g. 4652 or 4,652", fErr_invoice_no: "An invoice number is 2 letters and 8 digits, e.g. AB12345678",
     fErr_ubn: "A tax ID is 8 digits", fErr_date: "Write the date as 2026-09-14 or 115/09/14", fErr_field: "This field cannot be corrected here",
+    fErr_doc_type: "Choose a type from the list", fErr_voucher_no: "A ticket or receipt number is up to 10 letters or digits",
+    fErr_customs_no: "A customs certificate number is 14 letters or digits",
     fErr_format: "Not a valid value", fErrNet: "Not saved (no connection to this computer); try again",
     editHint: "Underlined fields can be corrected (click or press C). What was read is kept and the change is logged.",
     boxMoved: " (corrected)",
@@ -337,6 +343,8 @@ const I18N = {
     ev_log_tail_broken: "log tail incomplete", ev_cached: "cached",
     gdTitle: "Decide all: {r}", gdBody: "{n} vouchers in this group are not decided. Each one goes into the log under your name; Undo takes them back.",
     gdPick: "Decision for all of them", gdGo: "Decide {n} vouchers", gdMore: "and {n} more", saveFail: "This decision was not saved: {e}",
+    dErr_missing_fields: "Still missing: {f}. Fill it in from the paper before choosing Checked OK",
+    dErr_zero_tax: "The tax is 0, so this cannot be filed yet. If the paper prints a tax, type it in; if the sale is exempt or zero-rated, choose Leave out and key it by hand",
 
     kMove: "move", kDecide: "decide", kOpen: "open", kGroup: "group by reason", kDecideGroup: "decide group", kSearch: "search",
     kUndo: "undo", kBack: "back", kReason: "reason and law", kFields: "all fields", kChange: "change",
@@ -359,7 +367,7 @@ const I18N = {
     confirmExpTitle: "Export this period's filing data",
     expReady: "Go into the filing", expNonded: "of which not deductible", expExclude: "Left out", expDefer: "Next period", expNotIn: "Not filing lines anyway",
     expHold: "Not decided yet", expNote: "This is the review CSV laid out like the input records of the VAT media file. The bookkeeper still checks every line before signing off.",
-    expAgain: "{who} already exported this period {when}. Exporting again makes a new file.", expGo: "Download CSV", expSummary: "Also: 401 small-business receipts total",
+    expAgain: "{who} already exported this period {when}. Exporting again makes a new file.", expGo: "Download CSV", expXlsx: "Download for Excel (tax IDs keep a leading 0)", expSummary: "Also: 401 small-business receipts total",
     expLocked: "{n} vouchers must be decided first. Export unlocks when they are.", expNoRun: "This period has not been checked; there is nothing to export.",
     loginTitle: "Sign in to Ledger Room", loginSub: "Ask the firm's admin for an account.", user: "User", password: "Password", signIn: "Sign in",
     loginFail: "Sign-in failed",
@@ -465,6 +473,12 @@ const RULES_TEXT = {
   AMOUNT_MISMATCH: {
     zh: { v: "金額加總對不起來", title: "金額對不起來", why: "未稅金額加稅額不等於總額，或稅額不是未稅金額的 5%。", check: "對照紙本上的銷售額、稅額和總計。" },
     en: { v: "Amounts don't add up", check: "Compare net, tax and total with the paper." } },
+  ZERO_TAX: {
+    zh: { v: "稅額是 0", title: "稅額是 0，要對照紙本", why: "稅額 0 有三種可能：真的免稅或零稅率、發票沒有單獨印稅額、稅額沒讀到。照片上分不出來，所以先不放進申報檔。", check: "紙本有印稅額就填上。沒有印銷售額和稅額（都含在總計裡），就把這兩欄清空。真的是免稅或零稅率，選「剔除」，另外人工輸入。" },
+    en: { v: "Tax is 0", check: "If the paper prints a tax, type it in. If it prints no net and no tax line (all inside the total), clear both fields. If the sale is exempt or zero-rated, leave it out and key it by hand." } },
+  SEVERAL_INVOICES: {
+    zh: { v: "一張圖有兩張以上發票", title: "一張圖有兩張以上發票", why: "圖上有兩個以上不同的發票號碼。一張圖只會變成一筆，另一張會漏掉，或兩張的金額混在一起。", check: "請分開拍，一張發票一張圖，放進收件夾再檢查一次；這張選「剔除」。其實只有一張發票，就選「核對無誤」。" },
+    en: { v: "More than one invoice on the photo", check: "Photograph each invoice on its own, check the inbox again and leave this photo out. If it shows one invoice only, choose Checked OK." } },
   BUYER_NOT_CLIENT: {
     zh: { v: "買方不是這家客戶", title: "買方統編不是這家客戶", why: "沒有買方統編，或統編不是這家客戶：不能扣抵進項，只能當費用憑證。", check: "沒有客戶統編就只能列費用，選「不得扣抵」。" },
     en: { v: "Buyer is not this client", check: "Without the client's tax ID it is an expense voucher only." } },
@@ -522,13 +536,13 @@ const SUGGEST = {
   READ_REVIEW: "confirm", AMOUNT_MISMATCH: "confirm", UBN_CHECKSUM: "confirm", BUYER_PRESUMED: "confirm",
   UBN_NOT_REGISTERED: "confirm", OVER_LIMIT: "confirm", TRANSPORT_TICKET: "confirm", CUSTOMS_KEY_BY_HAND: "confirm",
   FIXED_ASSET_HINT: "confirm", PLATFORM_AMOUNT_DIFF: "confirm", PLATFORM_RECORD_CONFLICT: "confirm",
-  PERIOD_MISMATCH: "confirm",
+  PERIOD_MISMATCH: "confirm", ZERO_TAX: "exclude", SEVERAL_INVOICES: "exclude",
 };
 // a date after the filing period goes to the next one; an earlier date can still be claimed now (Art. 29)
 const suggestFor = (e) => (e.rule_id === "PERIOD_MISMATCH" && e.severity !== "warning" && !(e.evidence_fields || []).includes("invoice_period")
   ? "defer" : SUGGEST[e.rule_id] || "confirm");
 const PAPER_FIRST = new Set(["READ_REVIEW", "AMOUNT_MISMATCH", "UBN_CHECKSUM", "BUYER_PRESUMED", "PLATFORM_AMOUNT_DIFF",
-  "PLATFORM_RECORD_CONFLICT", "CUSTOMS_KEY_BY_HAND"]);
+  "PLATFORM_RECORD_CONFLICT", "CUSTOMS_KEY_BY_HAND", "ZERO_TAX", "SEVERAL_INVOICES"]);
 
 // Law names for citation links in Chinese (pcode on law.moj.gov.tw)
 const LAW_ZH = { G0340080: "營業稅法", G0340081: "營業稅法施行細則", G0340051: "營利事業所得稅查核準則", G0340003: "所得稅法" };
