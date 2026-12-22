@@ -3,3 +3,18 @@ tests/fixtures/platform/golden/*.TXT -text
 tests/fixtures/platform/golden/*.TET_U -text
 tests/fixtures/platform/mof_checked/*.TXT -text
 tests/fixtures/platform/mof_checked/*.TET_U -text
+
+# Frozen test sets: eval/frozen_*.json holds the SHA-256 of these files, so their line endings are part of the freeze.
+# Without this a Windows checkout (core.autocrlf=true) turns LF into CRLF and the hashes no longer match.
+eval/expected_*.json text eol=lf
+data/real_tw/clients.json text eol=lf
+data/real_tw/ATTRIBUTION.md text eol=lf
+data/real_tw2/clients.json text eol=lf
+synth/blind3.py text eol=lf
+# these three were hashed with CRLF
+eval/expected_blind3.json text eol=crlf
+data/blind3/clients.json text eol=crlf
+data/real_tw2/ATTRIBUTION.md text eol=crlf
+
+# cmd.exe misreads a batch file with LF line endings
+*.bat text eol=crlf
